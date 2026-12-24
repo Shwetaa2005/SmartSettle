@@ -4,7 +4,6 @@ const TRIP_CACHE_KEY = 'smartsettle_trip_cache';
 // Clear any legacy localStorage entry from older versions to prevent leakage
 try {
   localStorage.removeItem(TRIP_CACHE_KEY);
-  localStorage.removeItem(QUEUE_KEY);
 } catch (e) {}
 
 /**
@@ -12,7 +11,7 @@ try {
  */
 export const getOfflineQueue = () => {
   try {
-    const raw = sessionStorage.getItem(QUEUE_KEY);
+    const raw = localStorage.getItem(QUEUE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch (err) {
     console.error('Error reading offline queue from sessionStorage:', err);
@@ -28,7 +27,7 @@ export const queueOfflineExpense = (tripId, expense) => {
     const queue = getOfflineQueue();
     const newItem = { tripId, expense, queuedAt: new Date().toISOString() };
     queue.push(newItem);
-    sessionStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
     return queue;
   } catch (err) {
     console.error('Error queuing offline expense:', err);
@@ -36,11 +35,9 @@ export const queueOfflineExpense = (tripId, expense) => {
   }
 };
 
-/**
- * Clear the queue after successful server sync
- */
-export const clearOfflineQueue = () => {
-  sessionStorage.removeItem(QUEUE_KEY);
+export const removeFromQueue = (expenseId) => {
+  const rest = getOfflineQueue().filter((i) => i.expense.expenseId !== expenseId);
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(rest));
 };
 
 /**
@@ -49,6 +46,7 @@ export const clearOfflineQueue = () => {
 export const cacheTripLocally = (tripData) => {
   try {
     sessionStorage.setItem(TRIP_CACHE_KEY, JSON.stringify(tripData));
+    localStorage.setItem(TRIP_CACHE_KEY, JSON.stringify(tripData));
   } catch (err) {
     console.error('Error caching trip in sessionStorage:', err);
   }
@@ -59,7 +57,7 @@ export const cacheTripLocally = (tripData) => {
  */
 export const getCachedTrip = () => {
   try {
-    const raw = sessionStorage.getItem(TRIP_CACHE_KEY);
+    const raw = sessionStorage.getItem(TRIP_CACHE_KEY) || localStorage.getItem(TRIP_CACHE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
     return null;
@@ -73,7 +71,6 @@ export const clearCachedTrip = () => {
   try {
     sessionStorage.removeItem(TRIP_CACHE_KEY);
     // Also clean up any legacy localStorage entry
-    localStorage.removeItem(TRIP_CACHE_KEY);
   } catch (err) {
     console.error('Error clearing trip session cache:', err);
   }

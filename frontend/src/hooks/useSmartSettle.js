@@ -3,11 +3,20 @@ import { io } from 'socket.io-client';
 import { 
   getOfflineQueue, 
   queueOfflineExpense, 
-  clearOfflineQueue, 
+  removeFromQueue,
   cacheTripLocally 
 } from '../utils/offlineStorage';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
+
+// Server list + expenses still waiting to be sent
+const withPending = (serverExpenses, tripId) => {
+  const saved = new Set(serverExpenses.map((e) => e.expenseId));
+  const pending = getOfflineQueue()
+    .filter((i) => i.tripId === tripId && !saved.has(i.expense.expenseId))
+    .map((i) => i.expense);
+  return [...serverExpenses, ...pending];
+};
 
 export function useSmartSettle(initialTripData) {
   const [trip, setTrip] = useState(initialTripData);
@@ -35,6 +44,7 @@ export function useSmartSettle(initialTripData) {
             const myUser = prev?.currentUser || prev?.name || prev?.hostName;
             const updated = {
               ...data.trip,
+              expenses: withPending(data.trip.expenses || [], data.trip.tripId),
               currentUser: myUser,
               name: prev?.name || myUser,
               hostName: prev?.hostName,
@@ -52,23 +62,31 @@ export function useSmartSettle(initialTripData) {
   }, [trip?.tripId]);
 
   // 2. Offline Queue Sync Handler
-  const syncOfflineQueue = useCallback(async (activeTripId) => {
-    const queue = getOfflineQueue();
-    if (!queue || queue.length === 0) return;
+    const flushingRef = useRef(false);
 
+  const flushQueue = useCallback(async () => {
+    const socket = socketRef.current;
+    if (flushingRef.current || !socket?.connected || !getOfflineQueue().length) return;
+
+    flushingRef.current = true;
     setIsSyncing(true);
-
-    for (const item of queue) {
-      if (socketRef.current && socketRef.current.connected) {
-        socketRef.current.emit('add_expense', {
-          tripId: item.tripId || activeTripId,
+    try {
+      let item;
+      while ((item = getOfflineQueue()[0])) {
+        const res = await socket.timeout(5000).emitWithAck('add_expense', {
+          tripId: item.tripId,
           expense: item.expense,
         });
+        if (!res.ok && res.retry) break; // temporary error: keep it
+        if (!res.ok) console.warn('Server rejected expense:', item.expense);
+        removeFromQueue(item.expense.expenseId);
       }
+    } catch {
+      // Timed out: stays queued, and resending is safe
+    } finally {
+      flushingRef.current = false;
+      setIsSyncing(false);
     }
-
-    clearOfflineQueue();
-    setIsSyncing(false);
   }, []);
 
   // 3. Initialize Socket.io and Network Listeners
@@ -80,17 +98,24 @@ export function useSmartSettle(initialTripData) {
 
     // Join Socket Room
     const myUserName = trip.currentUser || trip.name || trip.hostName || 'User';
-    socket.emit('join_trip', { 
-      tripId: trip.tripId, 
-      userName: myUserName,
-      upiId: trip.upiId || trip.hostUpiId || null
+        // Runs on first connect and every reconnect
+    socket.on('connect', () => {
+      setIsOnline(true);
+      socket.emit('join_trip', {
+        tripId: trip.tripId,
+        userName: myUserName,
+        upiId: trip.upiId || trip.hostUpiId || null,
+      });
+      flushQueue();
     });
+    socket.on('disconnect', () => setIsOnline(false));
+    socket.on('connect_error', () => setIsOnline(false));
 
     // --- Socket Listeners ---
     socket.on('expense_updated', ({ allExpenses, settlements: newSettlements }) => {
       setTrip((prev) => {
         if (!prev) return prev;
-        const updated = { ...prev, expenses: allExpenses };
+        const updated = { ...prev, expenses: withPending(allExpenses, prev.tripId) };
         cacheTripLocally(updated);
         return updated;
       });
@@ -118,7 +143,7 @@ export function useSmartSettle(initialTripData) {
     socket.on('settlement_confirmed_sync', ({ allExpenses, settlements: newSettlements, settlementRequests }) => {
       setTrip((prev) => {
         if (!prev) return prev;
-        const updated = { ...prev, expenses: allExpenses, settlementRequests };
+        const updated = { ...prev, expenses: withPending(allExpenses, prev.tripId), settlementRequests };
         cacheTripLocally(updated);
         return updated;
       });
@@ -134,40 +159,27 @@ export function useSmartSettle(initialTripData) {
       });
     });
 
-    // Network Status Handlers
     const handleOnline = () => {
-      console.log('📶 Back online! Initiating background sync...');
+      if (!socket.connected) return socket.connect();
       setIsOnline(true);
-      syncOfflineQueue(trip.tripId);
+      flushQueue();
     };
-
-    const handleOffline = () => {
-      console.log('📡 Offline mode activated.');
-      setIsOnline(false);
-    };
-
+    const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    const retry = setInterval(flushQueue, 15000);
 
-    if (navigator.onLine) {
-      syncOfflineQueue(trip.tripId);
-    }
-
-    // Cleanup
     return () => {
-      socket.off('expense_updated');
-      socket.off('participants_updated');
-      socket.off('settlement_requests_updated');
-      socket.off('settlement_confirmed_sync');
-      socket.off('settlement_rejected_sync');
+      clearInterval(retry);
+      socket.removeAllListeners();
       socket.disconnect();
-
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [trip?.tripId, syncOfflineQueue]);
+  }, [trip?.tripId, flushQueue]);
 
-  // 4. Handshake Action Functions
+
+    // 4. Handshake Action Functions
   const initiateSettlement = (arg1, arg2, arg3) => {
     if (!trip?.tripId) return;
 
@@ -188,13 +200,13 @@ export function useSmartSettle(initialTripData) {
     }
 
     const settlementId = `req_${Date.now()}`;
-    const payload = { 
-      tripId: trip.tripId, 
-      settlementId, 
-      from: from.trim(), 
-      to: to.trim(), 
-      amount: parseFloat(amount), 
-      status: 'awaiting_confirmation' 
+    const payload = {
+      tripId: trip.tripId,
+      settlementId,
+      from: from.trim(),
+      to: to.trim(),
+      amount: parseFloat(amount),
+      status: 'awaiting_confirmation',
     };
 
     // Optimistic UI update
@@ -210,6 +222,7 @@ export function useSmartSettle(initialTripData) {
       socketRef.current.emit('initiate_settlement', payload);
     }
   };
+
 
   const confirmSettlement = (settlementIdOrItem) => {
     if (!trip?.tripId) return;
@@ -285,15 +298,8 @@ export function useSmartSettle(initialTripData) {
       return updatedTrip;
     });
 
-    if (isOnline && socketRef.current && socketRef.current.connected) {
-      socketRef.current.emit('add_expense', {
-        tripId: targetTripId,
-        expense,
-      });
-    } else {
-      console.warn('Offline: Queuing expense locally.');
-      queueOfflineExpense(targetTripId, expense);
-    }
+        queueOfflineExpense(targetTripId, expense); // always queue first
+    flushQueue();
   };
 
   return {

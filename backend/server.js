@@ -100,6 +100,13 @@ io.on('connection', (socket) => {
         io.to(tripId).emit('participants_updated', {
           participants: trip.participants,
         });
+        socket.emit('expense_updated', {
+          allExpenses: trip.expenses,
+          settlements: calculateMinSettlements(trip.participants, trip.expenses),
+        });
+        socket.emit('settlement_requests_updated', {
+          settlementRequests: trip.settlementRequests,
+        });
       }
     } catch (err) {
       console.error('Error updating/fetching participants on join:', err.message);
@@ -107,35 +114,29 @@ io.on('connection', (socket) => {
   });
 
   // Event 2: Real-time Expense Logging & Offline Sync Push
-  socket.on('add_expense', async ({ tripId, expense }) => {
+  socket.on('add_expense', async ({ tripId, expense }, ack = () => {}) => {
     try {
-      console.log(` New expense received for Trip [${tripId}]:`, expense.description);
+      if (!expense?.expenseId) return ack({ ok: false, retry: false });
+
+      // Atomic: push only if this expenseId isn't already stored
+      await Trip.updateOne(
+        { tripId, 'expenses.expenseId': { $ne: expense.expenseId } },
+        { $push: { expenses: expense } },
+        { runValidators: true }
+      );
 
       const trip = await Trip.findOne({ tripId });
-      if (!trip) {
-        return socket.emit('error', { message: 'Trip not found' });
-      }
+      if (!trip) return ack({ ok: false, retry: false });
 
-      // Deduplication Check using client-side generated UUID (expenseId)
-      const isDuplicate = trip.expenses.some((e) => e.expenseId === expense.expenseId);
-
-      if (!isDuplicate) {
-        trip.expenses.push(expense);
-        await trip.save();
-      }
-
-      // Calculate newly updated settlements matrix
-      const updatedSettlements = calculateMinSettlements(trip.participants, trip.expenses);
-
-      // Broadcast updated trip state and settlement matrix to all clients in the room
       io.to(tripId).emit('expense_updated', {
         expense,
         allExpenses: trip.expenses,
-        settlements: updatedSettlements,
+        settlements: calculateMinSettlements(trip.participants, trip.expenses),
       });
+      ack({ ok: true });
     } catch (err) {
-      console.error('Error saving real-time expense:', err.message);
-      socket.emit('error', { message: 'Failed to process expense' });
+      console.error('Error saving expense:', err.message);
+      ack({ ok: false, retry: err.name !== 'ValidationError' });
     }
   });
 
