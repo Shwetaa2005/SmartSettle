@@ -190,20 +190,10 @@ export default function Settlement({
                            r.to?.trim().toLowerCase() === item.to?.trim().toLowerCase()
                   );
 
-                  let currentStatus = item.status || 'unpaid';
-
-                  if (matchingRequest) {
-                    if (matchingRequest.status === 'awaiting_confirmation') {
-                      currentStatus = 'awaiting_confirmation';
-                    } else if (matchingRequest.status === 'rejected') {
-                      currentStatus = 'unpaid';
-                    } else if (matchingRequest.status === 'confirmed') {
-                      currentStatus = 'settled';
-                    }
-                  } else if (pendingHandshakes[key]) {
-                    currentStatus = pendingHandshakes[key];
-                  }
-
+                  const currentStatus =
+                    matchingRequest?.status === 'awaiting_confirmation'
+                      ? 'awaiting_confirmation'
+                      : 'unpaid';
                   const payeeInfo = trip.participants?.find((p) => p.name?.trim().toLowerCase() === item.to?.trim().toLowerCase());
                   const upiId = payeeInfo?.upiId;
 
@@ -289,7 +279,7 @@ export default function Settlement({
                            r.to?.trim().toLowerCase() === item.to?.trim().toLowerCase() &&
                            r.status === 'awaiting_confirmation'
                   );
-                  const currentStatus = matchingRequest ? 'awaiting_confirmation' : (item.status || pendingHandshakes[key] || 'unpaid');
+                  const currentStatus = matchingRequest ? 'awaiting_confirmation' : 'unpaid';
 
                   return (
                     <div key={idx} className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-xs space-y-4">

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import InviteModal from './InviteModal';
 import { 
   WifiOff, 
   Plus, 
@@ -29,13 +30,17 @@ export default function Dashboard({
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  const [showInvite, setShowInvite] = useState(false);
+
   const activeUser = currentUser || trip?.currentUser || trip?.name || trip?.hostName || 'User';
   const participantsList = trip?.participants || [];
   const expensesList = trip?.expenses || [];
   const pendingRequests = trip?.settlementRequests || [];
 
   const totalTripExpenses = useMemo(() => {
-    return expensesList.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+    return expensesList
+      .filter((e) => !e.isSettlement)
+      .reduce((acc, e) => acc + (parseFloat(e.amount) || 0), 0);
   }, [expensesList]);
 
   const perPersonShare = useMemo(() => {
@@ -51,20 +56,6 @@ export default function Dashboard({
     return receivable - owed;
   }, [settlements, activeUser]);
 
-  const handleShareTripCode = () => {
-    const code = trip?.tripId || 'N/A';
-    if (navigator.share) {
-      navigator.share({
-        title: `Join ${trip?.title || 'Trip'} on SmartSettle`,
-        text: `Use this trip code to join: ${code}`,
-      }).catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(code);
-      alert(`Trip code ${code} copied to clipboard!`);
-    } else {
-      alert(`Share Trip Code: ${code}`);
-    }
-  };
 
   const handleExpenseSubmit = (expenseData) => {
     if (onAddExpense) {
@@ -328,7 +319,7 @@ export default function Dashboard({
                   Participants ({participantsList.length})
                 </h4>
                 <button 
-                  onClick={handleShareTripCode}
+                  onClick={() => setShowInvite(true)}   
                   className="text-xs font-bold bg-[#f7f5ee]/10 hover:bg-[#f7f5ee]/20 text-emerald-100 px-3 py-1 rounded-full border border-emerald-300/30 flex items-center space-x-1 transition-colors"
                 >
                   <Share2 size={12} />
@@ -384,6 +375,10 @@ export default function Dashboard({
           </button>
         </div>
       </div>
+      
+      {showInvite && (
+        <InviteModal tripId={trip.tripId} title={trip.title} onClose={() => setShowInvite(false)} />
+      )}
 
       {isModalOpen && (
         <ExpenseModal

@@ -10,8 +10,13 @@ import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlin
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
 function App() {
-  const [initialTrip, setInitialTrip] = useState(() => getCachedTrip() || null);
-  const [currentView, setCurrentView] = useState(() => (getCachedTrip() ? 'dashboard' : 'onboarding'));
+  const savedTrip = () => {
+    const code = new URLSearchParams(window.location.search).get('join')?.toUpperCase();
+    const t = getCachedTrip();
+    return code && t?.tripId !== code ? null : t;
+  };
+  const [initialTrip, setInitialTrip] = useState(savedTrip);
+  const [currentView, setCurrentView] = useState(() => (savedTrip() ? 'dashboard' : 'onboarding'));
 
   // EXTRACT settlement functions from the hook
   const { 
@@ -80,6 +85,7 @@ function App() {
           cacheTripLocally(safeTrip);
           setInitialTrip(safeTrip);
           setCurrentView('dashboard');
+          window.history.replaceState({}, '', '/');
         }
       } else {
         alert(data.error || 'Trip not found');

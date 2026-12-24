@@ -27,10 +27,9 @@ export function useSmartSettle(initialTripData) {
 
   // 1. Safe initial hydration (only runs when switching trips, prevents wiping real-time state)
   useEffect(() => {
-    if (initialTripData?.tripId && (!trip?.tripId || trip.tripId !== initialTripData.tripId)) {
-      setTrip(initialTripData);
-    }
-  }, [initialTripData, trip?.tripId]);
+    if (!initialTripData) setTrip(null);
+    else if (trip?.tripId !== initialTripData.tripId) setTrip(initialTripData);
+  }, [initialTripData]);
 
   // 1.1 Refresh latest trip data and settlements on load
   useEffect(() => {

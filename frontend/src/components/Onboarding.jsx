@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { PlusCircle, LogIn, Compass } from 'lucide-react';
 
 export default function Onboarding({ onCreateTrip, onJoinTrip }) {
-  const [isCreating, setIsCreating] = useState(true);
-  const [tripId, setTripId] = useState('');
+  const joinCode = new URLSearchParams(window.location.search).get('join') || '';
+  const [isCreating, setIsCreating] = useState(!joinCode);
+  const [tripId, setTripId] = useState(joinCode);
   const [title, setTitle] = useState('');
   const [name, setName] = useState('');
   const [upiId, setUpiId] = useState('');
