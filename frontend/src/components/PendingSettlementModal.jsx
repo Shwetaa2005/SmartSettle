@@ -16,7 +16,7 @@ export function PendingSettlementModal({ trip, currentUser, confirmSettlement, r
       {pendingRequests.map((req) => (
         <div key={req.settlementId} className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-100 animate-slide-up">
           <div className="flex items-center space-x-3">
-            <span className="text-3xl">💸</span>
+            <span className="text-3xl"></span>
             <div>
               <h3 className="text-lg font-black text-slate-900">Payment Confirmation</h3>
               <p className="text-xs text-slate-400">Please confirm if you received this settlement</p>

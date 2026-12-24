@@ -109,7 +109,7 @@ io.on('connection', (socket) => {
   // Event 2: Real-time Expense Logging & Offline Sync Push
   socket.on('add_expense', async ({ tripId, expense }) => {
     try {
-      console.log(`💸 New expense received for Trip [${tripId}]:`, expense.description);
+      console.log(` New expense received for Trip [${tripId}]:`, expense.description);
 
       const trip = await Trip.findOne({ tripId });
       if (!trip) {

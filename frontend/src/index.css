@@ -1,13 +1,12 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-50: #eef2ff;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
+  --color-brand-50: #f4f6f0;
+  --color-brand-500: #3b5042;
+  --color-brand-600: #2d3e33;
+  --color-brand-700: #1e2b23;
 }
 
-/* Custom Smooth Transitions & Mobile Optimizations */
 * {
   -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
@@ -16,15 +15,15 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: #f8fafc; /* Tailwind slate-50 */
-  color: #0f172a; /* Tailwind slate-900 */
+  background-color: #f7f5ee;
+  color: #1e293b;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   min-height: 100vh;
 }
 
-/* Custom Scrollbar for participant selectors and expense lists */
+/* Custom Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -39,11 +38,7 @@ body {
   border-radius: 9999px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-/* Utility Class for Modal Animations */
+/* Modal Slide Up Animation */
 @keyframes slideUp {
   from {
     transform: translateY(100%);
@@ -57,4 +52,13 @@ body {
 
 .animate-slide-up {
   animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Decorative Background Illustration Motif */
+.bg-nature-pattern {
+  background-color: #f7f5ee;
+  background-image: radial-gradient(#3b5042 0.75px, transparent 0.75px), radial-gradient(#3b5042 0.75px, #f7f5ee 0.75px);
+  background-size: 30px 30px;
+  background-position: 0 0, 15px 15px;
+  background-opacity: 0.05;
 }
