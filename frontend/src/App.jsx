@@ -2,13 +2,21 @@ import React, { useState } from 'react';
 import Onboarding from './components/Onboarding';
 import Dashboard from './components/Dashboard';
 import Settlement from './components/Settlement';
+import WaitingRoom from './components/WaitingRoom';
+import PendingMembers from './components/PendingMembers';
 import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
 import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlineStorage';
 import { authFetch } from './utils/api';
 
-// Dynamic API URL: Uses VITE_BACKEND_URL when deployed, falls back to localhost for dev
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
+
+const post = (url, body) =>
+  authFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
 function App() {
   const savedTrip = () => {
@@ -18,79 +26,48 @@ function App() {
   };
   const [initialTrip, setInitialTrip] = useState(savedTrip);
   const [currentView, setCurrentView] = useState(() => (savedTrip() ? 'dashboard' : 'onboarding'));
+  const [waitingFor, setWaitingFor] = useState(null);
 
-  // EXTRACT settlement functions from the hook
-  const { 
-    trip, 
-    settlements, 
-    isOnline, 
-    isSyncing, 
-    addExpense,
-    initiateSettlement,
-    confirmSettlement,
-    rejectSettlement
+  const {
+    trip, settlements, isOnline, isSyncing, addExpense,
+    initiateSettlement, confirmSettlement, rejectSettlement,
   } = useSmartSettle(initialTrip);
 
-  const handleCreateTrip = async (tripData) => {
+  const openTrip = (tripData) => {
+    cacheTripLocally(tripData);
+    setInitialTrip(tripData);
+    setCurrentView('dashboard');
+    window.history.replaceState({}, '', '/');
+  };
+
+  const enterTrip = async (tripId, { name, upiId }) => {
+    const res = await authFetch(`${API_URL}/api/trips/${tripId}`);
+    const data = await res.json();
+    if (!data.success) return alert(data.error || 'Could not open the trip');
+    openTrip({ ...data.trip, currentUser: name, name, upiId });
+  };
+
+  const handleCreateTrip = async (form) => {
     try {
-      const response = await authFetch(`${API_URL}/api/trips`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(tripData),
-      });
-      const data = await response.json();
-      
-      if (data.success && data.trip) {
-        const safeTrip = {
-          ...data.trip,
-          currentUser: tripData.hostName?.trim(),
-          hostName: tripData.hostName?.trim(),
-          hostUpiId: tripData.hostUpiId,
-          participants: data.trip.participants || [],
-          expenses: data.trip.expenses || []
-        };
-        cacheTripLocally(safeTrip);
-        setInitialTrip(safeTrip);
-        setCurrentView('dashboard');
-      } else {
-        alert(data.error || 'Failed to create trip');
-      }
+      const res = await post(`${API_URL}/api/trips`, form);
+      const data = await res.json();
+      if (!data.success) return alert(data.error || 'Failed to create trip');
+      const name = form.hostName.trim();
+      openTrip({ ...data.trip, currentUser: name, hostName: name, hostUpiId: form.hostUpiId });
     } catch (err) {
       console.error('Create Trip Error:', err);
-      alert('Backend connection error. Please check your backend server status.');
+      alert('Backend connection error.');
     }
   };
 
   const handleJoinTrip = async ({ tripId, name, upiId }) => {
     try {
-      const response = await authFetch(`${API_URL}/api/trips/${tripId}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, upiId }),
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        const tripRes = await authFetch(`${API_URL}/api/trips/${tripId}`);
-        const tripData = await tripRes.json();
-        
-        if (tripData.success && tripData.trip) {
-          const safeTrip = {
-            ...tripData.trip,
-            currentUser: name?.trim(),
-            name: name?.trim(),
-            upiId,
-            participants: tripData.trip.participants || [],
-            expenses: tripData.trip.expenses || []
-          };
-          cacheTripLocally(safeTrip);
-          setInitialTrip(safeTrip);
-          setCurrentView('dashboard');
-          window.history.replaceState({}, '', '/');
-        }
-      } else {
-        alert(data.error || 'Trip not found');
-      }
+      const res = await post(`${API_URL}/api/trips/${tripId}/join`, { name, upiId });
+      const data = await res.json();
+      if (!data.success) return alert(data.error || 'Trip not found');
+      if (data.status === 'approved') return await enterTrip(tripId, data);
+      setWaitingFor(tripId);
+      setCurrentView('waiting');
     } catch (err) {
       console.error('Join Trip Error:', err);
       alert('Backend connection error.');
@@ -98,24 +75,32 @@ function App() {
   };
 
   const activeTrip = trip || initialTrip;
-  
-  // Explicitly define the current user for precise matching
   const currentUser = activeTrip?.currentUser || activeTrip?.name || activeTrip?.hostName || 'User';
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/*  Real-time Payment Confirmation Modal rendered globally */}
       {activeTrip && (
-        <PendingSettlementModal 
-          trip={activeTrip}
-          currentUser={currentUser}
-          confirmSettlement={confirmSettlement}
-          rejectSettlement={rejectSettlement}
-        />
+        <>
+          <PendingMembers tripId={activeTrip.tripId} />
+          <PendingSettlementModal
+            trip={activeTrip}
+            currentUser={currentUser}
+            confirmSettlement={confirmSettlement}
+            rejectSettlement={rejectSettlement}
+          />
+        </>
       )}
 
       {currentView === 'onboarding' && (
         <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} />
+      )}
+
+      {currentView === 'waiting' && (
+        <WaitingRoom
+          tripId={waitingFor}
+          onApproved={(data) => enterTrip(waitingFor, data)}
+          onCancel={() => setCurrentView('onboarding')}
+        />
       )}
 
       {currentView === 'dashboard' && activeTrip && (
@@ -143,11 +128,8 @@ function App() {
           settlements={settlements}
           currentUser={currentUser}
           onMarkPaid={initiateSettlement}
-          initiateSettlement={initiateSettlement}
           onConfirmSettlement={confirmSettlement}
-          confirmSettlement={confirmSettlement}
           onRejectSettlement={rejectSettlement}
-          rejectSettlement={rejectSettlement}
           onBack={() => setCurrentView('dashboard')}
         />
       )}

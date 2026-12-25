@@ -1,105 +1,91 @@
 import Trip from '../models/Trip.js';
 import { calculateMinSettlements } from '../utils/settlementEngine.js';
+import { findMember, publicParticipants, publicTrip } from '../utils/access.js';
 
-// @desc    Create a new trip
-// @route   POST /api/trips
-export const createTrip = async (req, res) => {
+const handle = (fn) => async (req, res) => {
   try {
-    const { tripId, title, hostName, hostUpiId } = req.body;
-
-    if (!tripId || !title || !hostName) {
-      return res.status(400).json({ error: 'Please provide tripId, title, and hostName' });
-    }
-
-    // Check if tripId already exists
-    const existingTrip = await Trip.findOne({ tripId });
-    if (existingTrip) {
-      return res.status(400).json({ error: 'Trip ID already exists. Try another.' });
-    }
-
-    const newTrip = new Trip({
-      tripId,
-      title,
-      participants: [{ name: hostName, upiId: hostUpiId || null }],
-      expenses: [],
-    });
-
-    await newTrip.save();
-
-    res.status(201).json({
-      success: true,
-      message: 'Trip created successfully!',
-      trip: newTrip,
-    });
+    await fn(req, res);
   } catch (error) {
+    console.error(error);
     res.status(500).json({ error: error.message });
   }
 };
+const fail = (res, code, error) => res.status(code).json({ error });
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-// @desc    Get trip details by tripId
-// @route   GET /api/trips/:tripId
-export const getTripById = async (req, res) => {
-  try {
-    const { tripId } = req.params;
-    const trip = await Trip.findOne({ tripId });
+export const createTrip = handle(async (req, res) => {
+  const { tripId, title, hostName, hostUpiId } = req.body;
+  if (!tripId || !title || !hostName?.trim()) return fail(res, 400, 'Trip code, title and name are required');
+  if (await Trip.exists({ tripId })) return fail(res, 400, 'Trip ID already exists. Try another.');
 
-    if (!trip) {
-      return res.status(404).json({ error: 'Trip not found' });
-    }
+  const { uid, email } = req.user;
+  const trip = await Trip.create({
+    tripId,
+    title,
+    hostId: uid,
+    participants: [{ userId: uid, email, name: hostName, upiId: hostUpiId || null }],
+  });
+  res.status(201).json({ success: true, trip: publicTrip(trip) });
+});
 
-    // Calculate current optimized settlements on the fly
-    const optimizedSettlements = calculateMinSettlements(trip.participants, trip.expenses);
+export const getTripById = handle(async (req, res) => {
+  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  if (!trip) return fail(res, 404, 'Trip not found');
+  if (!findMember(trip, req.user.uid)) return fail(res, 403, 'You are not a member of this trip');
 
-    res.status(200).json({
-      success: true,
-      trip,
-      optimizedSettlements,
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  res.json({
+    success: true,
+    trip: publicTrip(trip),
+    optimizedSettlements: calculateMinSettlements(trip.participants, trip.expenses),
+  });
+});
+
+export const joinTrip = handle(async (req, res) => {
+  const { uid, email } = req.user;
+  const name = req.body.name?.trim();
+  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  if (!trip) return fail(res, 404, 'Trip not found');
+
+  const member = findMember(trip, uid);
+  if (member) return res.json({ success: true, status: 'approved', name: member.name, upiId: member.upiId });
+  if (trip.joinRequests.some((r) => r.userId === uid)) return res.json({ success: true, status: 'pending' });
+
+  if (!name) return fail(res, 400, 'Name is required');
+  if ([...trip.participants, ...trip.joinRequests].some((p) => same(p.name, name))) {
+    return fail(res, 400, 'That name is already used in this trip. Try another.');
   }
-};
+  trip.joinRequests.push({ userId: uid, email, name, upiId: req.body.upiId || null });
+  await trip.save();
+  res.json({ success: true, status: 'pending' });
+});
 
-// @desc    Join an existing trip
-// @route   POST /api/trips/:tripId/join
-export const joinTrip = async (req, res) => {
-  try {
-    const { tripId } = req.params;
-    const { name, upiId } = req.body;
+export const joinStatus = handle(async (req, res) => {
+  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  const member = findMember(trip, req.user.uid);
+  if (member) return res.json({ status: 'approved', name: member.name, upiId: member.upiId });
+  const waiting = trip?.joinRequests.some((r) => r.userId === req.user.uid);
+  res.json({ status: waiting ? 'pending' : 'declined' });
+});
 
-    if (!name) {
-      return res.status(400).json({ error: 'Name is required to join trip' });
-    }
+export const listRequests = handle(async (req, res) => {
+  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  if (trip?.hostId !== req.user.uid) return fail(res, 403, 'Host only');
+  res.json({ requests: trip.joinRequests.map(({ _id, name, email }) => ({ _id, name, email })) });
+});
 
-    const trip = await Trip.findOne({ tripId });
-    if (!trip) {
-      return res.status(404).json({ error: 'Trip not found' });
-    }
+export const answerRequest = handle(async (req, res) => {
+  const { tripId, requestId } = req.params;
+  const trip = await Trip.findOne({ tripId });
+  if (trip?.hostId !== req.user.uid) return fail(res, 403, 'Host only');
+  const request = trip.joinRequests.id(requestId);
+  if (!request) return fail(res, 404, 'Request not found');
 
-    // Check if participant already exists by name
-    const exists = trip.participants.some(
-      (p) => p.name.toLowerCase() === name.toLowerCase()
-    );
-
-    if (!exists) {
-      trip.participants.push({ name, upiId: upiId || null });
-      await trip.save();
-    }
-
-    // Broadcast updated participants in real-time to everyone in the room
-    const io = req.app.get('io');
-    if (io) {
-      io.to(tripId).emit('participants_updated', {
-        participants: trip.participants,
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: `${name} joined the trip!`,
-      participants: trip.participants,
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  if (req.body.approve) {
+    const { userId, email, name, upiId } = request;
+    trip.participants.push({ userId, email, name, upiId });
   }
-};
+  trip.joinRequests.pull(requestId);
+  await trip.save();
+  req.app.get('io').to(tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+  res.json({ success: true });
+});

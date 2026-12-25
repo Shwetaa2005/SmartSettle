@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { PlusCircle, LogIn, Compass } from 'lucide-react';
+import { auth } from '../firebase';   
 
 export default function Onboarding({ onCreateTrip, onJoinTrip }) {
   const joinCode = new URLSearchParams(window.location.search).get('join') || '';
   const [isCreating, setIsCreating] = useState(!joinCode);
   const [tripId, setTripId] = useState(joinCode);
   const [title, setTitle] = useState('');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(auth.currentUser?.displayName || '');
   const [upiId, setUpiId] = useState('');
 
   const handleSubmit = (e) => {

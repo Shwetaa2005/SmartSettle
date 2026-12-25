@@ -1,10 +1,15 @@
 import express from 'express';
-import { createTrip, getTripById, joinTrip } from '../controllers/tripController.js';
+import {
+  createTrip, getTripById, joinTrip, joinStatus, listRequests, answerRequest,
+} from '../controllers/tripController.js';
 
 const router = express.Router();
 
 router.post('/', createTrip);
 router.get('/:tripId', getTripById);
 router.post('/:tripId/join', joinTrip);
+router.get('/:tripId/status', joinStatus);
+router.get('/:tripId/requests', listRequests);
+router.post('/:tripId/requests/:requestId', answerRequest);
 
 export default router;

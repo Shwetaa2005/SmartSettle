@@ -8,269 +8,129 @@ import dotenv from 'dotenv';
 import tripRoutes from './routes/tripRoutes.js';
 import Trip from './models/Trip.js';
 import { calculateMinSettlements } from './utils/settlementEngine.js';
-import { requireAuth, requireSocketAuth } from './middleware/auth.js';   // with imports
-
+import { findMember, publicParticipants } from './utils/access.js';
+import { requireAuth, requireSocketAuth } from './middleware/auth.js';
 
 dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
-
 const PORT = process.env.PORT || 5000;
 
-// Dynamic allowed origins list
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  process.env.CLIENT_URL, // e.g. https://your-app.vercel.app
-].filter(Boolean);
-
-// 1. Express CORS Middleware
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      // Allow requests with no origin (like mobile native apps, Postman, curl)
-      if (!origin) return callback(null, true);
-      
-      if (allowedOrigins.length === 0 || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      
-      // Fallback to allow for testing
-      return callback(null, true);
-    },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    credentials: true,
-  })
-);
-
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
-// 2. Socket.io with explicit CORS Configuration
-const io = new Server(server, {
-  cors: {
-    origin: '*', // Allows WebSocket connections from any frontend origin (Vercel/Localhost)
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-});
-
-// Attach io instance to express app so routes/controllers can emit events
+const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] } });
 app.set('io', io);
-
-// Routes
 app.use('/api/trips', requireAuth, tripRoutes);
 
-// Server Health-Check Endpoint
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'online',
-    message: 'SmartSettle Engine Backend is fully operational!',
-    timestamp: new Date().toISOString(),
-  });
-});
+app.get('/api/health', (req, res) => res.json({ status: 'online' }));
 
-// Real-Time Socket.io Event Handlers
+const settlementsOf = (trip) => calculateMinSettlements(trip.participants, trip.expenses);
+
 io.use(requireSocketAuth);
 
 io.on('connection', (socket) => {
-  console.log(`⚡ New WebSocket Client Connected: ${socket.id}`);
+  // Returns the trip only if this signed-in account is a member
+  const load = async (tripId) => {
+    const trip = await Trip.findOne({ tripId: String(tripId) });
+    const me = findMember(trip, socket.data.user.uid);
+    return me ? { trip, me } : {};
+  };
 
-  // Event 1: User joins a specific trip room
-  socket.on('join_trip', async ({ tripId, userName, upiId }) => {
-    if (!tripId || !userName) return;
-
-    socket.join(tripId);
-    console.log(`👤 User '${userName}' (${socket.id}) joined Room: [${tripId}]`);
-
-    try {
-      const trip = await Trip.findOne({ tripId });
-
-      if (trip) {
-        // Check if participant already exists by name (case-insensitive)
-        const participantExists = trip.participants.some(
-          (p) => p.name?.trim().toLowerCase() === userName.trim().toLowerCase()
-        );
-
-        if (!participantExists) {
-          trip.participants.push({
-            name: userName.trim(),
-            upiId: upiId || null,
-          });
-          await trip.save();
-        }
-
-        // Broadcast updated participants to EVERYONE in the room (including User A)
-        io.to(tripId).emit('participants_updated', {
-          participants: trip.participants,
-        });
-        socket.emit('expense_updated', {
-          allExpenses: trip.expenses,
-          settlements: calculateMinSettlements(trip.participants, trip.expenses),
-        });
-        socket.emit('settlement_requests_updated', {
-          settlementRequests: trip.settlementRequests,
-        });
+  const on = (event, fn) =>
+    socket.on(event, async (data = {}, ack = () => {}) => {
+      try {
+        await fn(data, ack);
+      } catch (err) {
+        console.error(`${event}:`, err.message);
+        ack({ ok: false, retry: err.name !== 'ValidationError' });
       }
-    } catch (err) {
-      console.error('Error updating/fetching participants on join:', err.message);
-    }
-  });
-
-  // Event 2: Real-time Expense Logging & Offline Sync Push
-  socket.on('add_expense', async ({ tripId, expense }, ack = () => {}) => {
-    try {
-      if (!expense?.expenseId) return ack({ ok: false, retry: false });
-
-      // Atomic: push only if this expenseId isn't already stored
-      await Trip.updateOne(
-        { tripId, 'expenses.expenseId': { $ne: expense.expenseId } },
-        { $push: { expenses: expense } },
-        { runValidators: true }
-      );
-
-      const trip = await Trip.findOne({ tripId });
-      if (!trip) return ack({ ok: false, retry: false });
-
-      io.to(tripId).emit('expense_updated', {
-        expense,
-        allExpenses: trip.expenses,
-        settlements: calculateMinSettlements(trip.participants, trip.expenses),
-      });
-      ack({ ok: true });
-    } catch (err) {
-      console.error('Error saving expense:', err.message);
-      ack({ ok: false, retry: err.name !== 'ValidationError' });
-    }
-  });
-
-  // Event 3: Initiate Payment Handshake (Debtor -> Creditor)
-  socket.on('initiate_settlement', async ({ tripId, settlementId, from, to, amount }) => {
-    try {
-      const trip = await Trip.findOne({ tripId });
-      if (!trip) return socket.emit('error', { message: 'Trip not found' });
-
-    // Remove existing pending request between these users if any
-      trip.settlementRequests = trip.settlementRequests.filter(
-        (s) => !(s.from?.trim().toLowerCase() === from?.trim().toLowerCase() &&
-                 s.to?.trim().toLowerCase() === to?.trim().toLowerCase() &&
-                 s.status === 'awaiting_confirmation')
-      );
-
-      trip.settlementRequests.push({
-        settlementId,
-        from,
-        to,
-        amount,
-        status: 'awaiting_confirmation',
-      });
-
-      await trip.save();
-
-    // Broadcast updated requests to everyone in the room
-      io.to(tripId).emit('settlement_requests_updated', {
-        settlementRequests: trip.settlementRequests,
-      });
-    } catch (err) {
-      console.error('Error initiating settlement:', err.message);
-      socket.emit('error', { message: 'Failed to initiate settlement' });
-    }
-  });
-
-// Event 4: Confirm Payment Handshake (Creditor Confirms)
-  socket.on('confirm_settlement', async ({ tripId, settlementId }) => {
-    try {
-      const trip = await Trip.findOne({ tripId });
-      if (!trip) return socket.emit('error', { message: 'Trip not found' });
-
-      const reqIndex = trip.settlementRequests.findIndex((s) => s.settlementId === settlementId);
-      if (reqIndex === -1) return socket.emit('error', { message: 'Settlement request not found' });
-
-    // Mark as confirmed
-      trip.settlementRequests[reqIndex].status = 'confirmed';
-    
-    // Explicitly notify Mongoose that the nested array changed
-      trip.markModified('settlementRequests');
-
-      const request = trip.settlementRequests[reqIndex];
-
-    // Log an automated settlement expense
-      const settlementExpense = {
-        expenseId: `settle_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        description: `Payment Settlement: ${request.from} ➔ ${request.to}`,
-        amount: request.amount,
-        paidBy: request.from,
-        splitAmong: [request.to], // Fully credits request.to and debits request.from
-        isSettlement: true,
-        createdAt: new Date(),
-      };
-
-      trip.expenses.push(settlementExpense);
-      await trip.save();
-
-    // Recalculate minimum settlements matrix
-      const updatedSettlements = calculateMinSettlements(trip.participants, trip.expenses);
-
-    // Broadcast new state to all room clients
-      io.to(tripId).emit('settlement_confirmed_sync', {
-        settlementId,
-        allExpenses: trip.expenses,
-        settlements: updatedSettlements,
-        settlementRequests: trip.settlementRequests,
-      });
-    } catch (err) {
-      console.error('Error confirming settlement:', err.message);
-      socket.emit('error', { message: 'Failed to confirm settlement' });
-    }
-  });
-
-// Event 5: Reject Payment Handshake (Creditor Rejects)
-  socket.on('reject_settlement', async ({ tripId, settlementId }) => {
-    try {
-      const trip = await Trip.findOne({ tripId });
-      if (!trip) return socket.emit('error', { message: 'Trip not found' });
-
-      const reqIndex = trip.settlementRequests.findIndex((s) => s.settlementId === settlementId);
-      if (reqIndex !== -1) {
-        trip.settlementRequests[reqIndex].status = 'rejected';
-      
-      // Explicitly notify Mongoose that the nested array changed
-        trip.markModified('settlementRequests');
-      
-        await trip.save();
-      }
-
-      io.to(tripId).emit('settlement_rejected_sync', {
-        settlementId,
-        rejectedRequest: reqIndex !== -1 ? trip.settlementRequests[reqIndex] : null,
-        settlementRequests: trip.settlementRequests,
-      });
-    } catch (err) {
-      console.error('Error rejecting settlement:', err.message);
-      socket.emit('error', { message: 'Failed to reject settlement' });
-    }
-  });
-
-// Client Disconnect
-  socket.on('disconnect', () => {
-    console.log(`🔌 Client Disconnected: ${socket.id}`);
-  });
-
-}); 
-
-// MongoDB Connection & Server Launch
-const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGO_URI);
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
-
-    server.listen(PORT, () => {
-      console.log(`SmartSettle Engine Real-Time Server running on port ${PORT}`);
     });
-  } catch (error) {
-    console.error(`Connection Error: ${error.message}`);
-    process.exit(1);
-  }
-};
 
-connectDB();
+  on('join_trip', async ({ tripId }) => {
+    const { trip } = await load(tripId);
+    if (!trip) return;
+    socket.join(trip.tripId);
+    socket.emit('participants_updated', { participants: publicParticipants(trip) });
+    socket.emit('expense_updated', { allExpenses: trip.expenses, settlements: settlementsOf(trip) });
+    socket.emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
+  });
+
+  on('add_expense', async ({ tripId, expense }, ack) => {
+    const { trip, me } = await load(tripId);
+    const names = new Set(trip?.participants.map((p) => p.name));
+    const valid =
+      expense?.expenseId && expense.amount > 0 && names.has(expense.paidBy) &&
+      expense.splitAmong?.length && expense.splitAmong.every((n) => names.has(n));
+    if (!trip || !valid) return ack({ ok: false, retry: false });
+
+    const { expenseId, description, amount, paidBy, splitAmong, timestamp } = expense;
+    await Trip.updateOne(
+      { tripId, 'expenses.expenseId': { $ne: expenseId } },
+      { $push: { expenses: { expenseId, description, amount, paidBy, splitAmong, timestamp, addedBy: me.name } } },
+      { runValidators: true }
+    );
+    const fresh = await Trip.findOne({ tripId });
+    io.to(tripId).emit('expense_updated', { allExpenses: fresh.expenses, settlements: settlementsOf(fresh) });
+    ack({ ok: true });
+  });
+
+  on('initiate_settlement', async ({ tripId, settlementId, from, to, amount }) => {
+    const { trip, me } = await load(tripId);
+    // Only the payer can mark a payment as paid
+    if (!trip || from !== me.name || !(amount > 0) || !trip.participants.some((p) => p.name === to)) return;
+
+    trip.settlementRequests = trip.settlementRequests.filter(
+      (s) => !(s.from === from && s.to === to && s.status === 'awaiting_confirmation')
+    );
+    trip.settlementRequests.push({ settlementId, from, to, amount });
+    await trip.save();
+    io.to(tripId).emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
+  });
+
+  // Only the receiver can confirm or reject, and only once
+  const resolve = (status) => async ({ tripId, settlementId }) => {
+    const { trip, me } = await load(tripId);
+    const request = trip?.settlementRequests.find((s) => s.settlementId === settlementId);
+    if (!request || request.to !== me.name) return;
+
+    const update = { $set: { 'settlementRequests.$.status': status } };
+    if (status === 'confirmed') {
+      update.$push = {
+        expenses: {
+          expenseId: `settle_${settlementId}`,
+          description: `Payment Settlement: ${request.from} ➔ ${request.to}`,
+          amount: request.amount,
+          paidBy: request.from,
+          splitAmong: [request.to],
+          isSettlement: true,
+          addedBy: me.name,
+        },
+      };
+    }
+    await Trip.updateOne(
+      { tripId, settlementRequests: { $elemMatch: { settlementId, status: 'awaiting_confirmation' } } },
+      update
+    );
+
+    const fresh = await Trip.findOne({ tripId });
+    io.to(tripId).emit(status === 'confirmed' ? 'settlement_confirmed_sync' : 'settlement_rejected_sync', {
+      settlementId,
+      allExpenses: fresh.expenses,
+      settlements: settlementsOf(fresh),
+      settlementRequests: fresh.settlementRequests,
+    });
+  };
+
+  on('confirm_settlement', resolve('confirmed'));
+  on('reject_settlement', resolve('rejected'));
+});
+
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => server.listen(PORT, () => console.log(`SmartSettle running on port ${PORT}`)))
+  .catch((err) => {
+    console.error('Connection Error:', err.message);
+    process.exit(1);
+  });
