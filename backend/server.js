@@ -8,6 +8,8 @@ import dotenv from 'dotenv';
 import tripRoutes from './routes/tripRoutes.js';
 import Trip from './models/Trip.js';
 import { calculateMinSettlements } from './utils/settlementEngine.js';
+import { requireAuth, requireSocketAuth } from './middleware/auth.js';   // with imports
+
 
 dotenv.config();
 
@@ -57,7 +59,7 @@ const io = new Server(server, {
 app.set('io', io);
 
 // Routes
-app.use('/api/trips', tripRoutes);
+app.use('/api/trips', requireAuth, tripRoutes);
 
 // Server Health-Check Endpoint
 app.get('/api/health', (req, res) => {
@@ -69,6 +71,8 @@ app.get('/api/health', (req, res) => {
 });
 
 // Real-Time Socket.io Event Handlers
+io.use(requireSocketAuth);
+
 io.on('connection', (socket) => {
   console.log(`⚡ New WebSocket Client Connected: ${socket.id}`);
 

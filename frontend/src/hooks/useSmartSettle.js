@@ -6,6 +6,8 @@ import {
   removeFromQueue,
   cacheTripLocally 
 } from '../utils/offlineStorage';
+import { auth } from '../firebase';
+import { authFetch } from '../utils/api';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
@@ -35,7 +37,7 @@ export function useSmartSettle(initialTripData) {
   useEffect(() => {
     if (!trip?.tripId) return;
 
-    fetch(`${BACKEND_URL}/api/trips/${trip.tripId}`)
+    authFetch(`${BACKEND_URL}/api/trips/${trip.tripId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.trip) {
@@ -92,7 +94,13 @@ export function useSmartSettle(initialTripData) {
   useEffect(() => {
     if (!trip?.tripId) return;
 
-    socketRef.current = io(BACKEND_URL);
+    socketRef.current = io(BACKEND_URL, {
+      auth: (cb) =>
+        auth.currentUser
+          .getIdToken()
+          .then((token) => cb({ token }))
+          .catch(() => cb({})),
+    });
     const socket = socketRef.current;
 
     // Join Socket Room
@@ -166,7 +174,10 @@ export function useSmartSettle(initialTripData) {
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    const retry = setInterval(flushQueue, 15000);
+    const retry = setInterval(
+      () => (socket.connected ? flushQueue() : socket.connect()),
+      15000
+    );
 
     return () => {
       clearInterval(retry);

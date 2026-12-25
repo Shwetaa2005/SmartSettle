@@ -5,6 +5,7 @@ import Settlement from './components/Settlement';
 import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
 import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlineStorage';
+import { authFetch } from './utils/api';
 
 // Dynamic API URL: Uses VITE_BACKEND_URL when deployed, falls back to localhost for dev
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
@@ -32,7 +33,7 @@ function App() {
 
   const handleCreateTrip = async (tripData) => {
     try {
-      const response = await fetch(`${API_URL}/api/trips`, {
+      const response = await authFetch(`${API_URL}/api/trips`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(tripData),
@@ -62,7 +63,7 @@ function App() {
 
   const handleJoinTrip = async ({ tripId, name, upiId }) => {
     try {
-      const response = await fetch(`${API_URL}/api/trips/${tripId}/join`, {
+      const response = await authFetch(`${API_URL}/api/trips/${tripId}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, upiId }),
@@ -70,7 +71,7 @@ function App() {
       const data = await response.json();
       
       if (data.success) {
-        const tripRes = await fetch(`${API_URL}/api/trips/${tripId}`);
+        const tripRes = await authFetch(`${API_URL}/api/trips/${tripId}`);
         const tripData = await tripRes.json();
         
         if (tripData.success && tripData.trip) {
