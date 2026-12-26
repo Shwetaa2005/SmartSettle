@@ -9,6 +9,7 @@ import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
 import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlineStorage';
 import { authFetch } from './utils/api';
+import HostControls from './components/HostControls';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
@@ -99,6 +100,7 @@ function App() {
       {inTrip && activeTrip && (
         <>
           <PendingMembers tripId={activeTrip.tripId} />
+          <HostControls tripId={activeTrip.tripId} />
           <PendingSettlementModal
             trip={activeTrip}
             currentUser={currentUser}

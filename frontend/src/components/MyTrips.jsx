@@ -42,7 +42,14 @@ export default function MyTrips({ onOpen, onNew }) {
 
         {trips.map((t) => (
           <button key={t.tripId} onClick={() => onOpen(t)} className="w-full text-left bg-white rounded-2xl p-4 border border-slate-200">
-            <p className="font-bold text-slate-800">{t.title}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-bold text-slate-800">{t.title}</p>
+              {t.waiting > 0 && (
+                <span className="shrink-0 text-[10px] font-black bg-amber-200 text-amber-900 px-2 py-1 rounded-full">
+                  {t.waiting} waiting
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">
               {t.tripId} • {t.members} members • You are {t.name}{t.isHost ? ' (host)' : ''}
             </p>

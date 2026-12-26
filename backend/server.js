@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import tripRoutes from './routes/tripRoutes.js';
 import Trip from './models/Trip.js';
 import { calculateMinSettlements } from './utils/settlementEngine.js';
-import { findMember, publicParticipants } from './utils/access.js';
+import { findMember, publicParticipants, byCode, liveExpenses } from './utils/access.js';
 import { requireAuth, requireSocketAuth } from './middleware/auth.js';
 
 dotenv.config();
@@ -33,7 +33,7 @@ io.use(requireSocketAuth);
 io.on('connection', (socket) => {
   // Returns the trip only if this signed-in account is a member
   const load = async (tripId) => {
-    const trip = await Trip.findOne({ tripId: String(tripId) });
+    const trip = await Trip.findOne(byCode(tripId));
     const me = findMember(trip, socket.data.user.uid);
     return me ? { trip, me } : {};
   };
@@ -50,10 +50,17 @@ io.on('connection', (socket) => {
 
   on('join_trip', async ({ tripId }) => {
     const { trip } = await load(tripId);
-    if (!trip) return;
+    if (!trip) {
+      const wasRemoved = await Trip.exists({
+        ...byCode(tripId),
+        'formerMembers.userId': socket.data.user.uid,
+      });
+      if (wasRemoved) socket.emit('removed');
+      return;
+    }
     socket.join(trip.tripId);
     socket.emit('participants_updated', { participants: publicParticipants(trip) });
-    socket.emit('expense_updated', { allExpenses: trip.expenses, settlements: settlementsOf(trip) });
+    socket.emit('expense_updated', { allExpenses: liveExpenses(trip), settlements: settlementsOf(trip) });
     socket.emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
   });
 
@@ -67,12 +74,12 @@ io.on('connection', (socket) => {
 
     const { expenseId, description, amount, paidBy, splitAmong, timestamp } = expense;
     await Trip.updateOne(
-      { tripId, 'expenses.expenseId': { $ne: expenseId } },
+      { _id: trip._id, 'expenses.expenseId': { $ne: expenseId } },
       { $push: { expenses: { expenseId, description, amount, paidBy, splitAmong, timestamp, addedBy: me.name } } },
       { runValidators: true }
     );
-    const fresh = await Trip.findOne({ tripId });
-    io.to(tripId).emit('expense_updated', { allExpenses: fresh.expenses, settlements: settlementsOf(fresh) });
+    const fresh = await Trip.findById(trip._id);
+    io.to(fresh.tripId).emit('expense_updated', { allExpenses: liveExpenses(fresh), settlements: settlementsOf(fresh) });
     ack({ ok: true });
   });
 
@@ -86,7 +93,7 @@ io.on('connection', (socket) => {
     );
     trip.settlementRequests.push({ settlementId, from, to, amount });
     await trip.save();
-    io.to(tripId).emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
+    io.to(trip.tripId).emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
   });
 
   // Only the receiver can confirm or reject, and only once
@@ -110,14 +117,14 @@ io.on('connection', (socket) => {
       };
     }
     await Trip.updateOne(
-      { tripId, settlementRequests: { $elemMatch: { settlementId, status: 'awaiting_confirmation' } } },
+      { _id: trip._id, settlementRequests: { $elemMatch: { settlementId, status: 'awaiting_confirmation' } } },
       update
     );
 
-    const fresh = await Trip.findOne({ tripId });
-    io.to(tripId).emit(status === 'confirmed' ? 'settlement_confirmed_sync' : 'settlement_rejected_sync', {
+    const fresh = await Trip.findById(trip._id);
+    io.to(fresh.tripId).emit(status === 'confirmed' ? 'settlement_confirmed_sync' : 'settlement_rejected_sync', {
       settlementId,
-      allExpenses: fresh.expenses,
+      allExpenses: liveExpenses(fresh),
       settlements: settlementsOf(fresh),
       settlementRequests: fresh.settlementRequests,
     });

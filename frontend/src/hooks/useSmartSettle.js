@@ -4,7 +4,8 @@ import {
   getOfflineQueue, 
   queueOfflineExpense, 
   removeFromQueue,
-  cacheTripLocally 
+  cacheTripLocally,
+  clearCachedTrip
 } from '../utils/offlineStorage';
 import { auth } from '../firebase';
 import { authFetch } from '../utils/api';
@@ -118,6 +119,17 @@ export function useSmartSettle(initialTripData) {
     });
     socket.on('disconnect', () => setIsOnline(false));
     socket.on('connect_error', () => setIsOnline(false));
+
+    socket.on('removed', () => {
+      socket.disconnect();
+      getOfflineQueue()
+        .filter((i) => i.tripId === trip.tripId)
+        .forEach((i) => removeFromQueue(i.expense.expenseId));
+      localStorage.removeItem(`ss_trip_${trip.tripId}`);
+      clearCachedTrip();
+      alert('The host removed you from this trip.');
+      window.location.replace('/'); // back to My Trips
+    });
 
     // --- Socket Listeners ---
     socket.on('expense_updated', ({ allExpenses, settlements: newSettlements }) => {

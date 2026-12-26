@@ -29,6 +29,8 @@ const tripSchema = new mongoose.Schema(
     hostId: { type: String, required: true },
     participants: [personSchema],
     joinRequests: [personSchema],
+    formerMembers: [personSchema], // removed people: their names stay reserved
+    previousCodes: [String],
     expenses: [expenseSchema],
     settlementRequests: [settlementRequestSchema],
     isSettled: { type: Boolean, default: false },

@@ -26,6 +26,7 @@ export const calculateMinSettlements = (participants, expenses) => {
 
   //Computes Net Balances across all itemized expenses
   expenses.forEach((expense) => {
+    if (expense.deletedAt) return;
     const { amount, paidBy, splitAmong } = expense;
 
     if (!splitAmong || splitAmong.length === 0) return;

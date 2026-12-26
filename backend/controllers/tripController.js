@@ -1,6 +1,7 @@
+import { randomBytes } from 'crypto';
 import Trip from '../models/Trip.js';
 import { calculateMinSettlements } from '../utils/settlementEngine.js';
-import { findMember, publicParticipants, publicTrip } from '../utils/access.js';
+import { findMember, publicParticipants, publicTrip, byCode, liveExpenses } from '../utils/access.js';
 
 const handle = (fn) => async (req, res) => {
   try {
@@ -16,7 +17,7 @@ const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const createTrip = handle(async (req, res) => {
   const { tripId, title, hostName, hostUpiId } = req.body;
   if (!tripId || !title || !hostName?.trim()) return fail(res, 400, 'Trip code, title and name are required');
-  if (await Trip.exists({ tripId })) return fail(res, 400, 'Trip ID already exists. Try another.');
+  if (await Trip.exists(byCode(tripId))) return fail(res, 400, 'Trip ID already exists. Try another.');
 
   const { uid, email } = req.user;
   const trip = await Trip.create({
@@ -29,7 +30,7 @@ export const createTrip = handle(async (req, res) => {
 });
 
 export const getTripById = handle(async (req, res) => {
-  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  const trip = await Trip.findOne(byCode(req.params.tripId));
   if (!trip) return fail(res, 404, 'Trip not found');
   if (!findMember(trip, req.user.uid)) return fail(res, 403, 'You are not a member of this trip');
 
@@ -42,7 +43,6 @@ export const getTripById = handle(async (req, res) => {
 
 export const joinTrip = handle(async (req, res) => {
   const { uid, email } = req.user;
-  const name = req.body.name?.trim();
   const trip = await Trip.findOne({ tripId: req.params.tripId });
   if (!trip) return fail(res, 404, 'Trip not found');
 
@@ -50,8 +50,12 @@ export const joinTrip = handle(async (req, res) => {
   if (member) return res.json({ success: true, status: 'approved', name: member.name, upiId: member.upiId });
   if (trip.joinRequests.some((r) => r.userId === uid)) return res.json({ success: true, status: 'pending' });
 
+  if (trip.formerMembers.some((p) => p.userId === uid)) {
+    return fail(res, 403, 'You were removed from this trip by the host.');
+  }
+  const name = req.body.name?.trim();
   if (!name) return fail(res, 400, 'Name is required');
-  if ([...trip.participants, ...trip.joinRequests].some((p) => same(p.name, name))) {
+  if ([...trip.participants, ...trip.joinRequests, ...trip.formerMembers.filter((p) => p.userId !== uid)].some((p) => same(p.name, name))) {
     return fail(res, 400, 'That name is already used in this trip. Try another.');
   }
   trip.joinRequests.push({ userId: uid, email, name, upiId: req.body.upiId || null });
@@ -60,7 +64,7 @@ export const joinTrip = handle(async (req, res) => {
 });
 
 export const joinStatus = handle(async (req, res) => {
-  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  const trip = await Trip.findOne(byCode(req.params.tripId));
   const member = findMember(trip, req.user.uid);
   if (member) return res.json({ status: 'approved', name: member.name, upiId: member.upiId });
   const waiting = trip?.joinRequests.some((r) => r.userId === req.user.uid);
@@ -68,14 +72,14 @@ export const joinStatus = handle(async (req, res) => {
 });
 
 export const listRequests = handle(async (req, res) => {
-  const trip = await Trip.findOne({ tripId: req.params.tripId });
+  const trip = await Trip.findOne(byCode(req.params.tripId));
   if (trip?.hostId !== req.user.uid) return fail(res, 403, 'Host only');
   res.json({ requests: trip.joinRequests.map(({ _id, name, email }) => ({ _id, name, email })) });
 });
 
 export const answerRequest = handle(async (req, res) => {
   const { tripId, requestId } = req.params;
-  const trip = await Trip.findOne({ tripId });
+  const trip = await Trip.findOne(byCode(tripId));
   if (trip?.hostId !== req.user.uid) return fail(res, 403, 'Host only');
   const request = trip.joinRequests.id(requestId);
   if (!request) return fail(res, 404, 'Request not found');
@@ -83,13 +87,13 @@ export const answerRequest = handle(async (req, res) => {
   if (req.body.approve) {
     const { userId, email, name, upiId } = request;
     trip.participants.push({ userId, email, name, upiId });
+    trip.formerMembers = trip.formerMembers.filter((p) => p.userId !== userId);
   }
   trip.joinRequests.pull(requestId);
   await trip.save();
-  req.app.get('io').to(tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+  req.app.get('io').to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
   res.json({ success: true });
 });
-
 
 export const listMyTrips = handle(async (req, res) => {
   const { uid } = req.user;
@@ -99,13 +103,91 @@ export const listMyTrips = handle(async (req, res) => {
     trips: trips.map((t) => {
       const me = findMember(t, uid);
       return {
-        tripId: t.tripId,
-        title: t.title,
-        name: me.name,
-        upiId: me.upiId,
-        isHost: t.hostId === uid,
-        members: t.participants.length,
+        tripId: t.tripId, title: t.title, name: me.name, upiId: me.upiId,
+        isHost: t.hostId === uid, members: t.participants.length,
+        waiting: t.hostId === uid ? t.joinRequests.length : 0, // host only
       };
     }),
   });
+});
+
+// ---- Host controls ----
+const asHost = (fn) => handle(async (req, res) => {
+  const trip = await Trip.findOne(byCode(req.params.tripId));
+  if (trip?.hostId !== req.user.uid) return fail(res, 403, 'Host only');
+  await fn(req, res, trip, req.app.get('io'));
+});
+
+const sendExpenses = (io, trip) =>
+  io.to(trip.tripId).emit('expense_updated', {
+    allExpenses: liveExpenses(trip),
+    settlements: calculateMinSettlements(trip.participants, trip.expenses),
+  });
+
+export const manageTrip = asHost(async (req, res, trip) => {
+  res.json({
+    members: trip.participants
+      .filter((p) => p.userId !== trip.hostId)
+      .map(({ _id, name, email }) => ({ _id, name, email })),
+    expenses: liveExpenses(trip),
+    blocked: trip.formerMembers.map(({ _id, name, email }) => ({ _id, name, email })),
+  });
+});
+
+export const removeMember = asHost(async (req, res, trip, io) => {
+  const member = trip.participants.id(req.params.memberId);
+  if (!member || member.userId === trip.hostId) return fail(res, 400, 'Cannot remove this person');
+
+  const { userId, email, name, upiId } = member;
+  trip.formerMembers.push({ userId, email, name, upiId });
+  trip.participants.pull(member._id);
+  trip.settlementRequests.forEach((s) => {
+    if (s.status === 'awaiting_confirmation' && (s.from === name || s.to === name)) s.status = 'rejected';
+  });
+  await trip.save();
+
+  const sockets = await io.in(trip.tripId).fetchSockets();
+  sockets
+    .filter((s) => s.data.user.uid === userId)
+    .forEach((s) => {
+      s.emit('removed');
+      s.leave(trip.tripId);
+  });
+  io.to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+  io.to(trip.tripId).emit('settlement_requests_updated', { settlementRequests: trip.settlementRequests });
+  res.json({ success: true });
+});
+
+export const deleteExpense = asHost(async (req, res, trip, io) => {
+  const expense = trip.expenses.find((e) => e.expenseId === req.params.expenseId);
+  if (!expense) return fail(res, 404, 'Expense not found');
+  expense.deletedAt = new Date();
+  expense.deletedBy = findMember(trip, req.user.uid).name;
+  await trip.save();
+  sendExpenses(io, trip);
+  res.json({ success: true });
+});
+
+export const changeCode = asHost(async (req, res, trip, io) => {
+  const old = trip.tripId;
+  const code = `TRIP-${randomBytes(4).toString('hex').toUpperCase()}`;
+  trip.previousCodes.push(old);
+  trip.tripId = code;
+  await trip.save();
+  io.in(old).socketsJoin(code);
+  io.in(code).socketsLeave(old);
+  res.json({ success: true, tripId: code });
+});
+
+export const unblockMember = asHost(async (req, res, trip, io) => {
+  const person = trip.formerMembers.id(req.params.memberId);
+  if (!person) return fail(res, 404, 'Person not found');
+
+  const { userId, email, name, upiId } = person;
+  trip.participants.push({ userId, email, name, upiId });
+  trip.formerMembers.pull(person._id);
+  await trip.save();
+
+  io.to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+  res.json({ success: true });
 });

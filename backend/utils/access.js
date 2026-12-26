@@ -5,6 +5,11 @@ export const publicParticipants = (trip) =>
   trip.participants.map(({ _id, name, upiId }) => ({ _id, name, upiId }));
 
 export const publicTrip = (trip) => {
-  const { hostId, joinRequests, ...rest } = trip.toObject();
-  return { ...rest, participants: publicParticipants(trip) };
+  const { hostId, joinRequests, formerMembers, previousCodes, ...rest } = trip.toObject();
+  return { ...rest, expenses: liveExpenses(trip), participants: publicParticipants(trip) };
 };
+
+// Old codes still work for existing members (and their queued expenses)
+export const byCode = (code) => ({ $or: [{ tripId: String(code) }, { previousCodes: String(code) }] });
+
+export const liveExpenses = (trip) => trip.expenses.filter((e) => !e.deletedAt);

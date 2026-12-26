@@ -8,6 +8,8 @@ const expenseSchema = new mongoose.Schema({
   splitAmong: [{ type: String, required: true }],
   timestamp: { type: Date, default: Date.now },
   isSettlement: { type: Boolean, default: false },
+  deletedBy: String,
+  deletedAt: Date,
   addedBy: String, // set by the server from the signed-in account
 });
 
