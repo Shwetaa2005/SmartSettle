@@ -95,6 +95,14 @@ function App() {
   const inTrip = currentView === 'dashboard' || currentView === 'settlement';
   const currentUser = activeTrip?.currentUser || activeTrip?.name || activeTrip?.hostName || 'User';
 
+  // Payments are never queued, so block them while offline
+  const needsInternet = (action) => (...args) =>
+    isOnline ? action(...args) : alert('You need internet for payments.');
+
+  const markPaid = needsInternet(initiateSettlement);
+  const confirmPayment = needsInternet(confirmSettlement);
+  const rejectPayment = needsInternet(rejectSettlement);
+
   return (
     <div className="min-h-screen bg-slate-50">
       {inTrip && activeTrip && (
@@ -104,8 +112,8 @@ function App() {
           <PendingSettlementModal
             trip={activeTrip}
             currentUser={currentUser}
-            confirmSettlement={confirmSettlement}
-            rejectSettlement={rejectSettlement}
+            confirmSettlement={confirmPayment}
+            rejectSettlement={rejectPayment}
           />
         </>
       )}
@@ -142,8 +150,8 @@ function App() {
           isSyncing={isSyncing}
           currentUser={currentUser}
           onAddExpense={addExpense}
-          confirmSettlement={confirmSettlement}
-          rejectSettlement={rejectSettlement}
+          confirmSettlement={confirmPayment}
+          rejectSettlement={rejectPayment}
           onNavigateToSettlement={() => setCurrentView('settlement')}
           onLeaveTrip={() => {
             localStorage.setItem(`ss_trip_${activeTrip.tripId}`, JSON.stringify(activeTrip));
@@ -159,9 +167,9 @@ function App() {
           trip={activeTrip}
           settlements={settlements}
           currentUser={currentUser}
-          onMarkPaid={initiateSettlement}
-          onConfirmSettlement={confirmSettlement}
-          onRejectSettlement={rejectSettlement}
+          onMarkPaid={markPaid}
+          onConfirmSettlement={confirmPayment}
+          onRejectSettlement={rejectPayment}
           onBack={() => setCurrentView('dashboard')}
         />
       )}

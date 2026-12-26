@@ -147,7 +147,7 @@ export default function Dashboard({
             </div>
             <button
               onClick={onLeaveTrip}
-              className="md:hidden text-xs text-rose-600 font-bold px-3 py-1.5 rounded-full border border-rose-200 bg-rose-50"
+              className="text-xs text-rose-600 font-bold px-3 py-1.5 rounded-full border border-rose-200 bg-rose-50"
             >
               Exit
             </button>
