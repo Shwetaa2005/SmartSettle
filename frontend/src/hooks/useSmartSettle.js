@@ -27,10 +27,11 @@ export function useSmartSettle(initialTripData) {
   const [isSyncing, setIsSyncing] = useState(false);
   const socketRef = useRef(null);
 
-  // 1. Safe initial hydration (only runs when switching trips, prevents wiping real-time state)
+  // 1. Switch or close trips
   useEffect(() => {
-    if (!initialTripData) setTrip(null);
-    else if (trip?.tripId !== initialTripData.tripId) setTrip(initialTripData);
+    if (trip?.tripId === initialTripData?.tripId) return;
+    setSettlements([]); // don't show the previous trip's balances
+    setTrip(initialTripData || null);
   }, [initialTripData]);
 
   // 1.1 Refresh latest trip data and settlements on load

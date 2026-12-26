@@ -89,3 +89,23 @@ export const answerRequest = handle(async (req, res) => {
   req.app.get('io').to(tripId).emit('participants_updated', { participants: publicParticipants(trip) });
   res.json({ success: true });
 });
+
+
+export const listMyTrips = handle(async (req, res) => {
+  const { uid } = req.user;
+  const trips = await Trip.find({ 'participants.userId': uid }).sort({ updatedAt: -1 });
+  res.json({
+    success: true,
+    trips: trips.map((t) => {
+      const me = findMember(t, uid);
+      return {
+        tripId: t.tripId,
+        title: t.title,
+        name: me.name,
+        upiId: me.upiId,
+        isHost: t.hostId === uid,
+        members: t.participants.length,
+      };
+    }),
+  });
+});

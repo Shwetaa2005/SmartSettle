@@ -3,6 +3,7 @@ import Onboarding from './components/Onboarding';
 import Dashboard from './components/Dashboard';
 import Settlement from './components/Settlement';
 import WaitingRoom from './components/WaitingRoom';
+import MyTrips from './components/MyTrips';
 import PendingMembers from './components/PendingMembers';
 import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
@@ -25,7 +26,10 @@ function App() {
     return code && t?.tripId !== code ? null : t;
   };
   const [initialTrip, setInitialTrip] = useState(savedTrip);
-  const [currentView, setCurrentView] = useState(() => (savedTrip() ? 'dashboard' : 'onboarding'));
+  const [currentView, setCurrentView] = useState(() => {
+    if (savedTrip()) return 'dashboard';
+    return new URLSearchParams(window.location.search).get('join') ? 'onboarding' : 'mytrips';
+  });
   const [waitingFor, setWaitingFor] = useState(null);
 
   const {
@@ -34,6 +38,7 @@ function App() {
   } = useSmartSettle(initialTrip);
 
   const openTrip = (tripData) => {
+    localStorage.setItem(`ss_trip_${tripData.tripId}`, JSON.stringify(tripData));
     cacheTripLocally(tripData);
     setInitialTrip(tripData);
     setCurrentView('dashboard');
@@ -74,12 +79,24 @@ function App() {
     }
   };
 
+  // From My Trips: use the server, or the saved copy when offline
+  const openFromList = async (t) => {
+    try {
+      await enterTrip(t.tripId, t);
+    } catch {
+      const saved = localStorage.getItem(`ss_trip_${t.tripId}`);
+      if (saved) openTrip(JSON.parse(saved));
+      else alert('Open this trip once while online first.');
+    }
+  };
+
   const activeTrip = trip || initialTrip;
+  const inTrip = currentView === 'dashboard' || currentView === 'settlement';
   const currentUser = activeTrip?.currentUser || activeTrip?.name || activeTrip?.hostName || 'User';
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {activeTrip && (
+      {inTrip && activeTrip && (
         <>
           <PendingMembers tripId={activeTrip.tripId} />
           <PendingSettlementModal
@@ -91,15 +108,27 @@ function App() {
         </>
       )}
 
+      {currentView === 'mytrips' && (
+        <MyTrips onOpen={openFromList} onNew={() => setCurrentView('onboarding')} />
+      )}
+
       {currentView === 'onboarding' && (
-        <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} />
+        <>
+          <button
+            onClick={() => setCurrentView('mytrips')}
+            className="fixed top-4 left-4 z-10 text-sm font-bold text-white"
+          >
+            ← My Trips
+          </button>
+          <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} />
+        </>
       )}
 
       {currentView === 'waiting' && (
         <WaitingRoom
           tripId={waitingFor}
           onApproved={(data) => enterTrip(waitingFor, data)}
-          onCancel={() => setCurrentView('onboarding')}
+          onCancel={() => setCurrentView('mytrips')}
         />
       )}
 
@@ -115,9 +144,10 @@ function App() {
           rejectSettlement={rejectSettlement}
           onNavigateToSettlement={() => setCurrentView('settlement')}
           onLeaveTrip={() => {
+            localStorage.setItem(`ss_trip_${activeTrip.tripId}`, JSON.stringify(activeTrip));
             clearCachedTrip();
             setInitialTrip(null);
-            setCurrentView('onboarding');
+            setCurrentView('mytrips');
           }}
         />
       )}
