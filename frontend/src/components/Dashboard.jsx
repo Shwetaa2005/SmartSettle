@@ -15,6 +15,8 @@ import {
   UserCheck
 } from 'lucide-react';
 import ExpenseModal from './ExpenseModal';
+import UpiEditor from './UpiEditor';
+import EditExpense from './EditExpense';
 
 export default function Dashboard({ 
   trip = { title: 'Untitled Trip', tripId: 'N/A', participants: [], expenses: [], settlementRequests: [] }, 
@@ -259,10 +261,15 @@ export default function Dashboard({
                           <p className="text-sm font-bold text-slate-800">{item.description || 'Expense'}</p>
                           <p className="text-xs text-slate-500">
                             Paid by <span className="font-semibold text-slate-700">{item.paidBy || 'Unknown'}</span> • Split among {splitCount} people
+                            {item.addedBy && <> • Added by {item.addedBy}</>}
                           </p>
                         </div>
                         <div className="text-right">
                           <span className="text-base font-black text-slate-900 font-mono">₹{numericAmount.toFixed(2)}</span>
+                          <div>
+                            {item.editedAt && <span className="text-[10px] text-slate-400 mr-2">edited</span>}
+                            <EditExpense tripId={trip.tripId} expense={item} participants={participantsList} me={activeUser} />
+                          </div>
                         </div>
                       </div>
                     );
@@ -305,9 +312,7 @@ export default function Dashboard({
                   </div>
                   <div>
                     <label className="block text-[9px] uppercase font-bold text-emerald-100/80 mb-1">UPI ID</label>
-                    <div className="bg-[#f7f5ee] text-slate-900 px-3 py-2 rounded-xl text-xs font-bold truncate border border-slate-300">
-                      {currentUserData?.upiId || trip?.hostUpiId || 'name@okaxis'}
-                    </div>
+                    <UpiEditor tripId={trip.tripId} upiId={currentUserData?.upiId} />
                   </div>
                 </div>
               </div>

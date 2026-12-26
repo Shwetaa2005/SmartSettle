@@ -11,6 +11,8 @@ const expenseSchema = new mongoose.Schema({
   deletedBy: String,
   deletedAt: Date,
   addedBy: String, // set by the server from the signed-in account
+  editedAt: Date,
+  editHistory: [{ _id: false, description: String, amount: Number, paidBy: String, splitAmong: [String], at: Date }],
 });
 
 export default expenseSchema;

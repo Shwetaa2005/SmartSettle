@@ -191,3 +191,46 @@ export const unblockMember = asHost(async (req, res, trip, io) => {
   io.to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
   res.json({ success: true });
 });
+
+export const updateUpi = handle(async (req, res) => {
+  const upiId = req.body.upiId?.trim() || null;
+  if (upiId && !/^[\w.-]{2,}@[a-zA-Z][\w.-]+$/.test(upiId)) return fail(res, 400, 'Invalid UPI ID');
+
+  const trip = await Trip.findOne(byCode(req.params.tripId));
+  const me = findMember(trip, req.user.uid);
+  if (!me) return fail(res, 403, 'You are not a member of this trip');
+
+  me.upiId = upiId;
+  await trip.save();
+  req.app.get('io').to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+  res.json({ success: true });
+});
+
+
+export const editExpense = handle(async (req, res) => {
+  const trip = await Trip.findOne(byCode(req.params.tripId));
+  const me = findMember(trip, req.user.uid);
+  if (!me) return fail(res, 403, 'You are not a member of this trip');
+
+  const expense = trip.expenses.find((e) => e.expenseId === req.params.expenseId && !e.deletedAt);
+  if (!expense) return fail(res, 404, 'Expense not found');
+  if (expense.isSettlement || expense.addedBy !== me.name) {
+    return fail(res, 403, 'Only the person who added this can edit it');
+  }
+
+  const { description, amount, paidBy, splitAmong } = req.body;
+  const names = new Set(trip.participants.map((p) => p.name));
+  if (!description?.trim() || !(amount > 0) || !names.has(paidBy) ||
+      !splitAmong?.length || !splitAmong.every((n) => names.has(n))) {
+    return fail(res, 400, 'Invalid expense details');
+  }
+
+  expense.editHistory.push({
+    description: expense.description, amount: expense.amount,
+    paidBy: expense.paidBy, splitAmong: [...expense.splitAmong], at: new Date(),
+  });
+  Object.assign(expense, { description, amount, paidBy, splitAmong, editedAt: new Date() });
+  await trip.save();
+  sendExpenses(req.app.get('io'), trip);
+  res.json({ success: true });
+});

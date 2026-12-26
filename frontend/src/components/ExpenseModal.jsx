@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { X, Check } from 'lucide-react';
 
-export default function ExpenseModal({ participants, currentUser, onClose, onSubmitExpense }) {
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [paidBy, setPaidBy] = useState(currentUser || (participants[0]?.name || ''));
+export default function ExpenseModal({ participants, currentUser, onClose, onSubmitExpense, expense }) {
+  const [description, setDescription] = useState(expense?.description || '');
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
+  const [paidBy, setPaidBy] = useState(expense?.paidBy || currentUser || (participants[0]?.name || ''));
   const [selectedParticipants, setSelectedParticipants] = useState(
-    participants.map((p) => p.name)
+    expense?.splitAmong || participants.map((p) => p.name)
   );
 
   const toggleParticipant = (name) => {
@@ -27,7 +27,7 @@ export default function ExpenseModal({ participants, currentUser, onClose, onSub
     }
 
     const newExpense = {
-      expenseId: 'exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+      expenseId: expense?.expenseId || 'exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       description,
       amount: parseFloat(amount),
       paidBy,
@@ -118,7 +118,7 @@ export default function ExpenseModal({ participants, currentUser, onClose, onSub
             type="submit"
             className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-200 transition-all active:scale-[0.98] mt-4"
           >
-            Add Expense
+            {expense ? 'Save Changes' : 'Add Expense'}
           </button>
         </form>
       </div>

@@ -31,12 +31,7 @@ export default function Settlement({
   const activeUser = currentUser || trip?.currentUser || trip?.name || trip?.hostName || 'User';
 
   // Helper to build native UPI deep link
-  const generateUPILink = (payeeUpi, payeeName, amount) => {
-    const cleanAmount = parseFloat(amount || 0).toFixed(2);
-    const encodedName = encodeURIComponent(payeeName || '');
-    const note = encodeURIComponent(`SmartSettle - ${trip?.title || 'Trip'}`);
-    return `upi://pay?pa=${payeeUpi}&pn=${encodedName}&am=${cleanAmount}&cu=INR&tn=${note}`;
-  };
+  
 
   const handleMarkPaid = async (key, item) => {
     setPendingHandshakes((prev) => ({ ...prev, [key]: 'awaiting_confirmation' }));
@@ -219,15 +214,12 @@ export default function Settlement({
                           )}
 
                           {upiId ? (
-                            <a
-                              href={generateUPILink(upiId, item.to, item.amount)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-full py-2.5 bg-[#51634b] hover:bg-[#3b5042] text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center space-x-2 transition-all"
+                            <button
+                              onClick={() => navigator.clipboard.writeText(upiId).then(() => alert(`Copied ${upiId}`))}
+                              className="w-full py-2.5 bg-[#51634b] hover:bg-[#3b5042] text-white font-bold text-xs rounded-xl"
                             >
-                              <ExternalLink size={14} />
-                              <span>Pay via UPI ({upiId})</span>
-                            </a>
+                              Copy UPI ID ({upiId})
+                            </button>
                           ) : (
                             <p className="text-xs text-amber-600 font-medium bg-amber-50 p-2 rounded-xl text-center">
                                Cash payment required (No UPI registered)
