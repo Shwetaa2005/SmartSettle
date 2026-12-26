@@ -3,7 +3,8 @@ import expenseSchema from './Expense.js';
 
 // Used for members and for people waiting for approval
 const personSchema = new mongoose.Schema({
-  userId: { type: String, required: true },
+  userId: String, // empty for guests
+  isGuest: { type: Boolean, default: false },
   email: String,
   name: { type: String, required: true, trim: true },
   upiId: { type: String, default: null, trim: true },

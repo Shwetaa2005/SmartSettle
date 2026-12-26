@@ -10,12 +10,13 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
+      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico}'] },
       manifest: {
         name: 'SmartSettle Engine',
         short_name: 'SmartSettle',
         description: 'Real-Time Collaborative Expense Optimization PWA',
-        theme_color: '#4f46e5',
-        background_color: '#f8fafc',
+        theme_color: '#3F6B55',        
+        background_color: '#F3F5F0',   
         display: 'standalone',
         orientation: 'portrait',
         icons: [

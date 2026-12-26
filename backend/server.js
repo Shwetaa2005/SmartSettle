@@ -100,7 +100,10 @@ io.on('connection', (socket) => {
   const resolve = (status) => async ({ tripId, settlementId }) => {
     const { trip, me } = await load(tripId);
     const request = trip?.settlementRequests.find((s) => s.settlementId === settlementId);
-    if (!request || request.to !== me.name) return;
+    if (!request) return;
+    const receiver = trip.participants.find((p) => p.name === request.to);
+    // The host confirms on behalf of a guest
+    if (request.to !== me.name && !(receiver?.isGuest && trip.hostId === me.userId)) return;
 
     const update = { $set: { 'settlementRequests.$.status': status } };
     if (status === 'confirmed') {
@@ -132,6 +135,39 @@ io.on('connection', (socket) => {
 
   on('confirm_settlement', resolve('confirmed'));
   on('reject_settlement', resolve('rejected'));
+    
+  // A guest can't tap buttons: the receiver or host records their payment
+  on('record_payment', async ({ tripId, settlementId, from, to, amount }, ack) => {
+    const { trip, me } = await load(tripId);
+    const payer = trip?.participants.find((p) => p.name === from);
+    const allowed =
+      payer?.isGuest && from !== to && amount > 0 && settlementId &&
+      trip.participants.some((p) => p.name === to) &&
+      (to === me.name || trip.hostId === me.userId);
+    if (!allowed) return ack({ ok: false });
+
+    await Trip.updateOne(
+      { _id: trip._id, 'settlementRequests.settlementId': { $ne: settlementId } },
+      {
+        $push: {
+          settlementRequests: { settlementId, from, to, amount, status: 'confirmed' },
+          expenses: {
+            expenseId: `settle_${settlementId}`,
+            description: `Payment Settlement: ${from} ➔ ${to}`,
+            amount, paidBy: from, splitAmong: [to], isSettlement: true, addedBy: me.name,
+          },
+        },
+      }
+    );
+    const fresh = await Trip.findById(trip._id);
+    io.to(fresh.tripId).emit('settlement_confirmed_sync', {
+      settlementId,
+      allExpenses: liveExpenses(fresh),
+      settlements: settlementsOf(fresh),
+      settlementRequests: fresh.settlementRequests,
+    });
+    ack({ ok: true });
+  });
 });
 
 mongoose

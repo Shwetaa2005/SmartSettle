@@ -55,7 +55,7 @@ export const joinTrip = handle(async (req, res) => {
   }
   const name = req.body.name?.trim();
   if (!name) return fail(res, 400, 'Name is required');
-  if ([...trip.participants, ...trip.joinRequests, ...trip.formerMembers.filter((p) => p.userId !== uid)].some((p) => same(p.name, name))) {
+  if ([...trip.participants.filter((p) => !p.isGuest), ...trip.joinRequests, ...trip.formerMembers.filter((p) => p.userId !== uid)].some((p) => same(p.name, name))) {
     return fail(res, 400, 'That name is already used in this trip. Try another.');
   }
   trip.joinRequests.push({ userId: uid, email, name, upiId: req.body.upiId || null });
@@ -86,7 +86,15 @@ export const answerRequest = handle(async (req, res) => {
 
   if (req.body.approve) {
     const { userId, email, name, upiId } = request;
-    trip.participants.push({ userId, email, name, upiId });
+    const guest = req.body.guestId && trip.participants.id(req.body.guestId);
+    if (guest?.isGuest) {
+      // Link the account to the guest, keeping the guest's name and history
+      Object.assign(guest, { userId, email, isGuest: false, upiId: upiId || guest.upiId });
+    } else if (trip.participants.some((p) => same(p.name, name))) {
+      return fail(res, 400, 'That name belongs to a guest. Link them or decline.');
+    } else {
+      trip.participants.push({ userId, email, name, upiId });
+    }
     trip.formerMembers = trip.formerMembers.filter((p) => p.userId !== userId);
   }
   trip.joinRequests.pull(requestId);
@@ -137,6 +145,17 @@ export const manageTrip = asHost(async (req, res, trip) => {
 export const removeMember = asHost(async (req, res, trip, io) => {
   const member = trip.participants.id(req.params.memberId);
   if (!member || member.userId === trip.hostId) return fail(res, 400, 'Cannot remove this person');
+
+  if (member.isGuest) {
+    const used =
+      liveExpenses(trip).some((e) => e.paidBy === member.name || e.splitAmong.includes(member.name)) ||
+      trip.settlementRequests.some((s) => s.status !== 'rejected' && [s.from, s.to].includes(member.name));
+    if (used) return fail(res, 400, 'This guest has expenses or payments');
+    trip.participants.pull(member._id);
+    await trip.save();
+    io.to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
+    return res.json({ success: true });
+  }
 
   const { userId, email, name, upiId } = member;
   trip.formerMembers.push({ userId, email, name, upiId });
@@ -232,5 +251,17 @@ export const editExpense = handle(async (req, res) => {
   Object.assign(expense, { description, amount, paidBy, splitAmong, editedAt: new Date() });
   await trip.save();
   sendExpenses(req.app.get('io'), trip);
+  res.json({ success: true });
+});
+
+export const addGuest = asHost(async (req, res, trip, io) => {
+  const name = req.body.name?.trim();
+  if (!name) return fail(res, 400, 'Name is required');
+  if ([...trip.participants, ...trip.joinRequests, ...trip.formerMembers].some((p) => same(p.name, name))) {
+    return fail(res, 400, 'That name is already used in this trip');
+  }
+  trip.participants.push({ name, isGuest: true });
+  await trip.save();
+  io.to(trip.tripId).emit('participants_updated', { participants: publicParticipants(trip) });
   res.json({ success: true });
 });

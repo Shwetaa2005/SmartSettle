@@ -4,12 +4,12 @@ import Dashboard from './components/Dashboard';
 import Settlement from './components/Settlement';
 import WaitingRoom from './components/WaitingRoom';
 import MyTrips from './components/MyTrips';
+import Members from './components/Members';
 import PendingMembers from './components/PendingMembers';
 import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
 import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlineStorage';
 import { authFetch } from './utils/api';
-import HostControls from './components/HostControls';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
@@ -35,7 +35,7 @@ function App() {
 
   const {
     trip, settlements, isOnline, isSyncing, addExpense,
-    initiateSettlement, confirmSettlement, rejectSettlement,
+    initiateSettlement, confirmSettlement, rejectSettlement, recordPayment,
   } = useSmartSettle(initialTrip);
 
   const openTrip = (tripData) => {
@@ -92,14 +92,19 @@ function App() {
   };
 
   const activeTrip = trip || initialTrip;
-  const inTrip = currentView === 'dashboard' || currentView === 'settlement';
+  const inTrip = ['dashboard', 'settlement', 'members'].includes(currentView);
+
+  const leaveToTrips = () => {
+    localStorage.setItem(`ss_trip_${activeTrip.tripId}`, JSON.stringify(activeTrip));
+    clearCachedTrip();
+    setInitialTrip(null);
+    setCurrentView('mytrips');
+  };
   const currentUser = activeTrip?.currentUser || activeTrip?.name || activeTrip?.hostName || 'User';
 
   // Payments are never queued, so block them while offline
   const needsInternet = (action) => (...args) =>
     isOnline ? action(...args) : alert('You need internet for payments.');
-
-  const markPaid = needsInternet(initiateSettlement);
   const confirmPayment = needsInternet(confirmSettlement);
   const rejectPayment = needsInternet(rejectSettlement);
 
@@ -107,8 +112,7 @@ function App() {
     <div className="min-h-screen bg-slate-50">
       {inTrip && activeTrip && (
         <>
-          <PendingMembers tripId={activeTrip.tripId} />
-          <HostControls tripId={activeTrip.tripId} />
+          <PendingMembers tripId={activeTrip.tripId} onReview={() => setCurrentView('members')} />
           <PendingSettlementModal
             trip={activeTrip}
             currentUser={currentUser}
@@ -123,15 +127,7 @@ function App() {
       )}
 
       {currentView === 'onboarding' && (
-        <>
-          <button
-            onClick={() => setCurrentView('mytrips')}
-            className="fixed top-4 left-4 z-10 text-sm font-bold text-white"
-          >
-            ← My Trips
-          </button>
-          <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} />
-        </>
+        <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} onBack={() => setCurrentView('mytrips')} />
       )}
 
       {currentView === 'waiting' && (
@@ -153,12 +149,8 @@ function App() {
           confirmSettlement={confirmPayment}
           rejectSettlement={rejectPayment}
           onNavigateToSettlement={() => setCurrentView('settlement')}
-          onLeaveTrip={() => {
-            localStorage.setItem(`ss_trip_${activeTrip.tripId}`, JSON.stringify(activeTrip));
-            clearCachedTrip();
-            setInitialTrip(null);
-            setCurrentView('mytrips');
-          }}
+          onLeaveTrip={leaveToTrips}
+          onNavigateToMembers={() => setCurrentView('members')}
         />
       )}
 
@@ -167,10 +159,26 @@ function App() {
           trip={activeTrip}
           settlements={settlements}
           currentUser={currentUser}
-          onMarkPaid={markPaid}
+          onMarkPaid={needsInternet(initiateSettlement)}
           onConfirmSettlement={confirmPayment}
           onRejectSettlement={rejectPayment}
+          onRecordPayment={needsInternet(recordPayment)}
           onBack={() => setCurrentView('dashboard')}
+          onMyTrips={leaveToTrips}
+          onMembers={() => setCurrentView('members')}
+        />
+      )}
+
+      {currentView === 'members' && activeTrip && (
+        <Members
+          trip={activeTrip}
+          currentUser={currentUser}
+          items={[
+            { label: 'My Trips', onClick: leaveToTrips },
+            { label: 'Dashboard', onClick: () => setCurrentView('dashboard') },
+            { label: 'Settle up', onClick: () => setCurrentView('settlement') },
+            { label: 'Members', active: true },
+          ]}
         />
       )}
     </div>

@@ -41,7 +41,7 @@ export default function HostControls({ tripId }) {
 
   if (!open) {
     return (
-      <button onClick={() => setOpen(true)} className="fixed bottom-24 right-4 z-40 px-4 py-2 rounded-full bg-[#3b5042] text-white text-xs font-bold shadow-lg">
+      <button onClick={() => setOpen(true)} className="fixed bottom-36 right-4 z-40 px-4 py-2 rounded-full bg-[#3b5042] text-white text-xs font-bold shadow-lg">
         Manage trip
       </button>
     );
@@ -59,6 +59,23 @@ export default function HostControls({ tripId }) {
 
         <div>
           <h3 className="text-xs font-bold uppercase text-slate-400">Members</h3>
+          <button
+            onClick={async () => {
+              const name = window.prompt('Guest name');
+              if (!name) return;
+              const res = await authFetch(`${url}/guests`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name }),
+              });
+              const body = await res.json();
+              if (!body.success) alert(body.error);
+              load();
+            }}
+            className="text-xs font-bold text-emerald-700"
+          >
+            + Add guest
+          </button>
           {data.members.map((m) => (
             <div key={m._id} className={row}>
               <span className="min-w-0 truncate">{m.name} <span className="text-xs text-slate-400">{m.email}</span></span>

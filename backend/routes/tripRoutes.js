@@ -2,7 +2,7 @@ import express from 'express';
 import {
   createTrip, getTripById, joinTrip, joinStatus, listRequests, answerRequest,
   listMyTrips, manageTrip, removeMember, deleteExpense, changeCode, unblockMember,
-  updateUpi, editExpense
+  updateUpi, editExpense, addGuest
 } from '../controllers/tripController.js';
 
 const router = express.Router();
@@ -21,5 +21,6 @@ router.post('/:tripId/requests/:requestId', answerRequest);
 router.post('/:tripId/blocked/:memberId', unblockMember);
 router.put('/:tripId/upi', updateUpi);
 router.put('/:tripId/expenses/:expenseId', editExpense);
+router.post('/:tripId/guests', addGuest);
 
 export default router;

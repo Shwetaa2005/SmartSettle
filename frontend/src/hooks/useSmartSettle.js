@@ -309,6 +309,13 @@ export function useSmartSettle(initialTripData) {
     }
   };
 
+  // Payment from a guest, recorded by the receiver or host
+  const recordPayment = (from, to, amount) => {
+    socketRef.current?.emit('record_payment', {
+      tripId: trip.tripId, settlementId: `req_${Date.now()}`, from, to, amount,
+    });
+  };
+
   // 5. Add Expense Function
   const addExpense = (expense) => {
     const targetTripId = trip?.tripId;
@@ -334,5 +341,6 @@ export function useSmartSettle(initialTripData) {
     isOnline,
     isSyncing,
     addExpense,
+    recordPayment,
   };
 }

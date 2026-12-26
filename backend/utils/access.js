@@ -2,7 +2,7 @@ export const findMember = (trip, uid) => trip?.participants.find((p) => p.userId
 
 // Never send account IDs or emails to other members
 export const publicParticipants = (trip) =>
-  trip.participants.map(({ _id, name, upiId }) => ({ _id, name, upiId }));
+  trip.participants.map(({ _id, name, upiId, isGuest }) => ({ _id, name, upiId, isGuest }));
 
 export const publicTrip = (trip) => {
   const { hostId, joinRequests, formerMembers, previousCodes, ...rest } = trip.toObject();

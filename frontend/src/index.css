@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 @theme {
+  --color-page: #F3F5F0;
+  --color-ink: #1F2A24;
+  --color-muted: #56635B;
+  --color-brand: #3F6B55;
+  --color-soft: #DCE8DD;
+  --color-owe: #A2482F;
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+}
+
+@theme {
   --color-brand-50: #f4f6f0;
   --color-brand-500: #3b5042;
   --color-brand-600: #2d3e33;

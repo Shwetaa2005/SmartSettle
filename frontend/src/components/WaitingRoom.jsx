@@ -1,12 +1,8 @@
 import React, { useEffect } from 'react';
 import { authFetch } from '../utils/api';
+import { Card, Button } from './ui';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
-
-const reminder = (tripId) =>
-  `https://wa.me/?text=${encodeURIComponent(
-    `I've asked to join our SmartSettle trip ${tripId}. Please open the trip and approve me: ${window.location.origin}`
-  )}`;
 
 export default function WaitingRoom({ tripId, onApproved, onCancel }) {
   useEffect(() => {
@@ -29,19 +25,16 @@ export default function WaitingRoom({ tripId, onApproved, onCancel }) {
     return () => clearInterval(timer);
   }, [tripId]);
 
+  const reminder = `I've asked to join our SmartSettle trip ${tripId}. Please open the trip and approve me: ${window.location.origin}`;
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
-      <h2 className="text-xl font-black text-slate-800">Waiting for the host's approval</h2>
-      <p className="font-mono text-slate-600">{tripId}</p>
-      <a
-        href={reminder(tripId)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="px-5 py-3 rounded-xl bg-emerald-600 text-white text-sm font-bold"
-      >
-        Remind host on WhatsApp
-      </a>
-      <button onClick={onCancel} className="text-sm font-bold text-slate-500 underline">Back</button>
+    <div className="min-h-screen bg-page text-ink flex items-center justify-center p-4">
+      <Card className="max-w-md w-full text-center">
+        <h1 className="text-xl font-semibold">Waiting for the host to approve you</h1>
+        <p className="text-muted">{tripId}</p>
+        <Button onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(reminder)}`, '_blank')}>Remind host on WhatsApp</Button>
+        <Button secondary onClick={onCancel}>Back to My Trips</Button>
+      </Card>
     </div>
   );
 }
