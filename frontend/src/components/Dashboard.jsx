@@ -38,6 +38,21 @@ export default function Dashboard(props) {
   const unknown = !isOnline && settlements.length === 0 && spends.length > 0;
   const you = (n) => (n === me ? 'You' : nice(n));
 
+  // Describes the latest edit, e.g. "amount ₹500 → ₹700"
+  const changeNote = (e) => {
+    const old = e.editHistory?.[e.editHistory.length - 1];
+    if (!old) return '';
+    const names = (list) => list.map(you).join(', ');
+    const changes = [];
+    if (old.amount !== e.amount) changes.push(`amount ${money(old.amount)} → ${money(e.amount)}`);
+    if (old.description !== e.description) changes.push(`renamed from "${old.description}"`);
+    if (old.paidBy !== e.paidBy) changes.push(`paid by ${you(old.paidBy)} → ${you(e.paidBy)}`);
+    if (names([...old.splitAmong].sort()) !== names([...e.splitAmong].sort())) {
+      changes.push(`split now: ${names(e.splitAmong)}`);
+    }
+    return changes.join(' • ');
+  };
+
   return (
     <div className="min-h-screen bg-page text-ink p-4 pb-28 md:p-8">
       <div className="max-w-4xl mx-auto flex flex-col gap-4">
@@ -75,8 +90,13 @@ export default function Dashboard(props) {
                   <p className="text-[13px] text-muted">
                     {e.isSettlement ? 'Payment' : `${you(e.paidBy)} paid • ${e.splitAmong.length} people`}
                     {e.addedBy && ` • added by ${you(e.addedBy)}`}
-                    {e.editedAt && ' • edited'}
+                    
                   </p>
+                  {e.editedAt && (
+                    <p className="text-[13px] text-owe break-words">
+                      Edited: {changeNote(e) || 'details updated'}
+                    </p>
+                  )}
                 </div>
                 <div className="text-right">
                   <p className="font-semibold">{money(e.amount)}</p>
