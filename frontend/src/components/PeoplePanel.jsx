@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import AppShell from './AppShell';
+import { money, nice, balanceOf } from './format';
 import InviteModal from './InviteModal';
+import { askConfirm } from './dialog';
 import UpiEditor from './UpiEditor';
 import { authFetch } from '../utils/api';
-import { Card, Button, Field, Tag, PageTitle } from './ui';
+import { Card, Button, Field, Tag } from './ui';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
-export default function Members({ trip, currentUser: me, items }) {
+export default function PeoplePanel({ trip, currentUser: me, settlements, onClose }) {
   const [host, setHost] = useState(null); // stays null for non-hosts
   const [requests, setRequests] = useState([]);
   const [invite, setInvite] = useState(false);
@@ -43,14 +44,18 @@ export default function Members({ trip, currentUser: me, items }) {
       alert('You need internet for this.');
     }
   };
-  const ask = (question, path, method) => window.confirm(question) && act(path, method);
+  const ask = async (question, path, method) => (await askConfirm(question)) && act(path, method);
   const guests = trip.participants.filter((p) => p.isGuest);
   const idOf = (name) => host?.members.find((m) => m.name === name)?._id;
 
   return (
-    <AppShell items={items}>
-      <div className="max-w-xl mx-auto md:mx-0 flex flex-col gap-4">
-        <PageTitle title="Members" sub={trip.title} />
+    <div className="fixed inset-0 z-40 bg-black/40 flex items-end md:items-center justify-center">
+      <div className="bg-page w-full max-w-lg max-h-[90vh] overflow-hidden rounded-t-[24px] md:rounded-[24px] flex flex-col">
+        <div className="flex justify-between items-center gap-3 p-4">
+          <h2 className="text-lg font-semibold">{host ? 'Manage members' : 'Members'}</h2>
+          <Button secondary onClick={onClose}>Close</Button>
+        </div>
+        <div className="overflow-y-auto px-4 pb-4 flex flex-col gap-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 
         {requests.map((r) => (
           <Card key={r._id}>
@@ -59,7 +64,7 @@ export default function Members({ trip, currentUser: me, items }) {
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => act(`requests/${r._id}`, 'POST', { approve: true })}>Approve</Button>
               {guests.map((g) => (
-                <Button key={g._id} secondary onClick={() => window.confirm(`Is ${r.email} the guest ${g.name}?`) && act(`requests/${r._id}`, 'POST', { approve: true, guestId: g._id })}>
+                <Button key={g._id} secondary onClick={async () => (await askConfirm(`Is ${r.email} the guest ${g.name}? They will appear as ${g.name}.`)) && act(`requests/${r._id}`, 'POST', { approve: true, guestId: g._id })}>
                   This is guest {g.name}
                 </Button>
               ))}
@@ -72,7 +77,12 @@ export default function Members({ trip, currentUser: me, items }) {
           <h2 className="font-semibold">Travellers</h2>
           {trip.participants.map((p) => (
             <div key={p.name} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate">{p.name === me ? `You (${p.name})` : p.name} {p.isGuest && <Tag>Guest</Tag>}</span>
+              <span className="min-w-0 flex-1">
+                {p.name === me ? 'You' : nice(p.name)} {p.isGuest && <Tag>Guest</Tag>}
+                <span className="block text-[13px] text-muted">
+                  {balanceOf(settlements, p.name) > 0 ? `gets ${money(balanceOf(settlements, p.name))}` : balanceOf(settlements, p.name) < 0 ? `owes ${money(-balanceOf(settlements, p.name))}` : 'settled'}
+                </span>
+              </span>
               {idOf(p.name) && <Button secondary onClick={() => ask(`Remove ${p.name}?`, `members/${idOf(p.name)}`, 'DELETE')}>Remove</Button>}
             </div>
           ))}
@@ -119,7 +129,8 @@ export default function Members({ trip, currentUser: me, items }) {
           </Card>
         )}
       </div>
+      </div>
       {invite && <InviteModal tripId={trip.tripId} title={trip.title} onClose={() => setInvite(false)} />}
-    </AppShell>
+    </div>
   );
 }

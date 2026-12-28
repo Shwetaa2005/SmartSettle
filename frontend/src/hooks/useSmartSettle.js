@@ -9,6 +9,7 @@ import {
 } from '../utils/offlineStorage';
 import { auth } from '../firebase';
 import { authFetch } from '../utils/api';
+import { notify } from '../components/dialog';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
@@ -120,14 +121,14 @@ export function useSmartSettle(initialTripData) {
     socket.on('disconnect', () => setIsOnline(false));
     socket.on('connect_error', () => setIsOnline(false));
 
-    socket.on('removed', () => {
+    socket.on('removed', async () => {
       socket.disconnect();
       getOfflineQueue()
         .filter((i) => i.tripId === trip.tripId)
         .forEach((i) => removeFromQueue(i.expense.expenseId));
       localStorage.removeItem(`ss_trip_${trip.tripId}`);
       clearCachedTrip();
-      alert('The host removed you from this trip.');
+      await notify('The host removed you from this trip.');
       window.location.replace('/'); // back to My Trips
     });
 

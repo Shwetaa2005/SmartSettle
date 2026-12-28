@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
 import Onboarding from './components/Onboarding';
 import Dashboard from './components/Dashboard';
-import Settlement from './components/Settlement';
 import WaitingRoom from './components/WaitingRoom';
 import MyTrips from './components/MyTrips';
-import Members from './components/Members';
-import PendingMembers from './components/PendingMembers';
 import { useSmartSettle } from './hooks/useSmartSettle';
 import { PendingSettlementModal } from './components/PendingSettlementModal';
 import { getCachedTrip, cacheTripLocally, clearCachedTrip } from './utils/offlineStorage';
@@ -31,6 +28,7 @@ function App() {
     if (savedTrip()) return 'dashboard';
     return new URLSearchParams(window.location.search).get('join') ? 'onboarding' : 'mytrips';
   });
+  const [creating, setCreating] = useState(true);
   const [waitingFor, setWaitingFor] = useState(null);
 
   const {
@@ -112,7 +110,6 @@ function App() {
     <div className="min-h-screen bg-slate-50">
       {inTrip && activeTrip && (
         <>
-          <PendingMembers tripId={activeTrip.tripId} onReview={() => setCurrentView('members')} />
           <PendingSettlementModal
             trip={activeTrip}
             currentUser={currentUser}
@@ -123,11 +120,11 @@ function App() {
       )}
 
       {currentView === 'mytrips' && (
-        <MyTrips onOpen={openFromList} onNew={() => setCurrentView('onboarding')} />
+        <MyTrips onOpen={openFromList} onNew={(create) => { setCreating(create); setCurrentView('onboarding'); }} />
       )}
 
       {currentView === 'onboarding' && (
-        <Onboarding onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} onBack={() => setCurrentView('mytrips')} />
+        <Onboarding startCreating={creating} onCreateTrip={handleCreateTrip} onJoinTrip={handleJoinTrip} onBack={() => setCurrentView('mytrips')} />
       )}
 
       {currentView === 'waiting' && (
@@ -146,39 +143,11 @@ function App() {
           isSyncing={isSyncing}
           currentUser={currentUser}
           onAddExpense={addExpense}
-          confirmSettlement={confirmPayment}
-          rejectSettlement={rejectPayment}
-          onNavigateToSettlement={() => setCurrentView('settlement')}
-          onLeaveTrip={leaveToTrips}
-          onNavigateToMembers={() => setCurrentView('members')}
-        />
-      )}
-
-      {currentView === 'settlement' && activeTrip && (
-        <Settlement
-          trip={activeTrip}
-          settlements={settlements}
-          currentUser={currentUser}
           onMarkPaid={needsInternet(initiateSettlement)}
           onConfirmSettlement={confirmPayment}
           onRejectSettlement={rejectPayment}
           onRecordPayment={needsInternet(recordPayment)}
-          onBack={() => setCurrentView('dashboard')}
-          onMyTrips={leaveToTrips}
-          onMembers={() => setCurrentView('members')}
-        />
-      )}
-
-      {currentView === 'members' && activeTrip && (
-        <Members
-          trip={activeTrip}
-          currentUser={currentUser}
-          items={[
-            { label: 'My Trips', onClick: leaveToTrips },
-            { label: 'Dashboard', onClick: () => setCurrentView('dashboard') },
-            { label: 'Settle up', onClick: () => setCurrentView('settlement') },
-            { label: 'Members', active: true },
-          ]}
+          onBack={leaveToTrips}
         />
       )}
     </div>

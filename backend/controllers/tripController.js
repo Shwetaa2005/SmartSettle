@@ -110,10 +110,13 @@ export const listMyTrips = handle(async (req, res) => {
     success: true,
     trips: trips.map((t) => {
       const me = findMember(t, uid);
+      const balance = calculateMinSettlements(t.participants, t.expenses)
+        .reduce((sum, s) => sum + (s.to === me.name ? s.amount : 0) - (s.from === me.name ? s.amount : 0), 0);
       return {
         tripId: t.tripId, title: t.title, name: me.name, upiId: me.upiId,
         isHost: t.hostId === uid, members: t.participants.length,
         waiting: t.hostId === uid ? t.joinRequests.length : 0, // host only
+        balance,
       };
     }),
   });

@@ -1,11 +1,12 @@
 import React from 'react';
 import { authFetch } from '../utils/api';
+import { askText, notify } from './dialog';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
 export default function UpiEditor({ tripId, upiId }) {
   const edit = async () => {
-    const value = window.prompt('Your UPI ID (leave empty to remove)', upiId || '');
+    const value = await askText('Your UPI ID (leave empty to remove)', upiId || '');
     if (value === null) return;
     try {
       const res = await authFetch(`${API_URL}/api/trips/${tripId}/upi`, {
@@ -14,15 +15,16 @@ export default function UpiEditor({ tripId, upiId }) {
         body: JSON.stringify({ upiId: value }),
       });
       const data = await res.json();
-      if (!data.success) alert(data.error);
+      if (!data.success) notify(data.error);
     } catch {
-      alert('You need internet to update your UPI ID.');
+      notify('You need internet to update your UPI ID.');
     }
   };
 
   return (
-    <button onClick={edit} className="w-full text-left bg-[#f7f5ee] text-slate-900 px-3 py-2 rounded-xl text-xs font-bold truncate border border-slate-300">
-      {upiId || 'Add UPI ID'}
+    <button type="button" onClick={edit} className="w-full flex justify-between gap-3 items-center bg-white text-ink px-3 min-h-11 rounded-2xl border border-soft text-sm font-semibold cursor-pointer">
+      <span className="truncate">{upiId || 'Add your UPI ID'}</span>
+      <span className="text-brand">{upiId ? 'Edit' : 'Add'}</span>
     </button>
   );
 }

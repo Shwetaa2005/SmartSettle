@@ -15,7 +15,7 @@ export default defineConfig({
         name: 'SmartSettle Engine',
         short_name: 'SmartSettle',
         description: 'Real-Time Collaborative Expense Optimization PWA',
-        theme_color: '#3F6B55',        
+        theme_color: '#F3F5F0',        
         background_color: '#F3F5F0',   
         display: 'standalone',
         orientation: 'portrait',

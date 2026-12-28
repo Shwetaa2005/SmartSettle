@@ -1,22 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import AppShell from './AppShell';
+import { askConfirm } from './dialog';
+import { money, nice } from './format';
 import { authFetch } from '../utils/api';
-import { Card, Button, Field, Tag, PageTitle } from './ui';
+import { Card, Button, Tag } from './ui';
 
 const API_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
-const money = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-
-export default function Settlement({ trip, settlements = [], currentUser: me, onMarkPaid, onConfirmSettlement, onRejectSettlement, onRecordPayment, onBack, onMyTrips, onMembers }) {
+export default function Balances({ trip, settlements = [], currentUser: me, onMarkPaid, onConfirmSettlement, onRejectSettlement, onRecordPayment }) {
   const [isHost, setIsHost] = useState(false);
-  const [details, setDetails] = useState(false);
 
   useEffect(() => {
     authFetch(`${API_URL}/api/trips/${trip.tripId}/manage`).then((r) => setIsHost(r.ok)).catch(() => {});
   }, [trip.tripId]);
 
   const person = (name) => trip.participants.find((p) => p.name === name);
-  const you = (name) => (name === me ? 'You' : name);
+  const you = (name) => (name === me ? 'You' : nice(name));
   const expenses = trip.expenses || [];
   const spends = expenses.filter((e) => !e.isSettlement);
   const mine = spends.filter((e) => e.splitAmong.includes(me));
@@ -41,7 +39,7 @@ export default function Settlement({ trip, settlements = [], currentUser: me, on
 
     if (payer?.isGuest) {
       return s.to === me || isHost ? (
-        <Button onClick={() => window.confirm(`Has ${s.to === me ? 'this money reached you' : s.to + ' received this money'}?`) && onRecordPayment(s.from, s.to, s.amount)}>
+        <Button onClick={async () => (await askConfirm(`Has ${s.to === me ? 'this money reached you' : s.to + ' received this money'}?`)) && onRecordPayment(s.from, s.to, s.amount)}>
           Mark received
         </Button>
       ) : <span className="text-[13px]">Not recorded yet</span>;
@@ -71,30 +69,38 @@ export default function Settlement({ trip, settlements = [], currentUser: me, on
     );
   };
 
-  const nav = [
-    { label: 'My Trips', onClick: onMyTrips },
-    { label: 'Dashboard', onClick: onBack },
-    { label: 'Settle up', active: true },
-    { label: 'Members', onClick: onMembers },
-  ];
+  const skipped = (e) => trip.participants.filter((p) => !e.splitAmong.includes(p.name)).map((p) => nice(p.name));
+  const row = (label, value, sub) => (
+    <div className="flex justify-between gap-3 text-sm">
+      <span>{label}{sub && <span className="block text-[13px] text-muted">{sub}</span>}</span>
+      <strong>{value}</strong>
+    </div>
+  );
 
   return (
-    <AppShell items={nav}>
-      <div className="max-w-5xl mx-auto flex flex-col gap-4">
-        <PageTitle title="Settle up" sub={trip.title} />
-        <div className="grid gap-4 lg:grid-cols-2 items-start">
+    <div className="grid gap-4 md:grid-cols-2 items-start">
           <Card>
             <h2 className="font-semibold">To settle up: {settlements.length} payments</h2>
             {settlements.length === 0 && <p className="text-sm text-muted">Nothing to pay right now.</p>}
-            {settlements.map((s) => (
-              <div key={s.from + s.to} className="bg-soft rounded-2xl p-3 flex flex-col gap-2">
-                <div className="flex justify-between gap-2 font-semibold">
-                  <span>{you(s.from)} {person(s.from)?.isGuest && <Tag>Guest</Tag>} → {you(s.to)} {person(s.to)?.isGuest && <Tag>Guest</Tag>}</span>
-                  <span>{money(s.amount)}</span>
+            {[
+              ['Your payments', settlements.filter((s) => s.from === me || s.to === me)],
+              ['Everyone else', settlements.filter((s) => s.from !== me && s.to !== me)],
+            ].map(([heading, list]) =>
+              list.length > 0 && (
+                <div key={heading} className="flex flex-col gap-2">
+                  <h3 className="text-[13px] font-semibold text-muted">{heading}</h3>
+                  {list.map((s) => (
+                  <div key={s.from + s.to} className="bg-soft rounded-2xl p-3 flex flex-col gap-2">
+                    <div className="flex justify-between gap-2 font-semibold">
+                      <span>{you(s.from)} {person(s.from)?.isGuest && <Tag>Guest</Tag>} → {you(s.to)} {person(s.to)?.isGuest && <Tag>Guest</Tag>}</span>
+                      <span>{money(s.amount)}</span>
+                    </div>
+                    {actions(s)}
+                  </div>
+                  ))}
                 </div>
-                {actions(s)}
-              </div>
-            ))}
+              )
+            )}
             {settlements.length > 0 && (
               <>
                 <Button secondary onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(summary)}`, '_blank')}>Share summary on WhatsApp</Button>
@@ -103,20 +109,23 @@ export default function Settlement({ trip, settlements = [], currentUser: me, on
             )}
           </Card>
 
-          <Card>
-            <h2 className="font-semibold">{net >= 0 ? 'Why do you get' : 'Why do you owe'} {money(Math.abs(net))}?</h2>
-            {line('You paid for expenses', money(paid))}
-            {line('Your share', `− ${money(share)}`)}
-            {sent > 0 && line('Payments you made', `+ ${money(sent)}`)}
-            {got > 0 && line('Payments you received', `− ${money(got)}`)}
-            {line(net >= 0 ? 'You get back' : 'You owe', money(Math.abs(net)))}
-            <Button secondary onClick={() => setDetails(!details)}>{details ? 'Hide details' : 'See details'}</Button>
-            {details && mine.map((e) => (
-              <div key={e.expenseId}>{line(`${e.description} (${money(e.amount)} ÷ ${e.splitAmong.length})`, money(e.amount / e.splitAmong.length))}</div>
-            ))}
-          </Card>
-        </div>
-      </div>
-    </AppShell>
+      <Card>
+        <h2 className="font-semibold">{net >= 0 ? 'Why do you get' : 'Why do you owe'} {money(Math.abs(net))}?</h2>
+        <span className="text-[13px] text-muted">Your share of each expense</span>
+        {mine.map((e) => (
+          <div key={e.expenseId}>
+            {row(e.description, money(e.amount / e.splitAmong.length),
+              `${money(e.amount)} ÷ ${e.splitAmong.length} people${skipped(e).length ? ` (not ${skipped(e).join(', ')})` : ''}`)}
+          </div>
+        ))}
+        <hr className="border-soft" />
+        {row('Your total share', money(share))}
+        {row('You paid', money(paid))}
+        {sent > 0 && row('Payments you made', money(sent))}
+        {got > 0 && row('Payments you received', money(got))}
+        <hr className="border-ink" />
+        {row(net >= 0 ? 'You get back' : 'You owe', money(Math.abs(net)))}
+      </Card>
+    </div>
   );
 }

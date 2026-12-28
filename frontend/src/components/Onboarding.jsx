@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { auth } from '../firebase';
 import { Card, Button, Field, PageTitle } from './ui';
 
-export default function Onboarding({ onCreateTrip, onJoinTrip, onBack }) {
+export default function Onboarding({ onCreateTrip, onJoinTrip, onBack, startCreating }) {
   const joinCode = new URLSearchParams(window.location.search).get('join') || '';
-  const [creating, setCreating] = useState(!joinCode);
+  const [creating, setCreating] = useState(!joinCode && startCreating);
   const [tripId, setTripId] = useState(joinCode);
   const [title, setTitle] = useState('');
   const [name, setName] = useState(auth.currentUser?.displayName || '');
@@ -22,10 +22,6 @@ export default function Onboarding({ onCreateTrip, onJoinTrip, onBack }) {
       <div className="w-full max-w-md flex flex-col gap-4">
         <Button secondary className="self-start" onClick={onBack}>← My Trips</Button>
         <PageTitle title={creating ? 'Create a trip' : 'Join a trip'} />
-        <div className="grid grid-cols-2 gap-2">
-          <Button secondary={!creating} onClick={() => setCreating(true)}>Create</Button>
-          <Button secondary={creating} onClick={() => setCreating(false)}>Join</Button>
-        </div>
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-3">
             {creating && <Field label="Trip name" value={title} onChange={(e) => setTitle(e.target.value)} required />}
@@ -35,6 +31,7 @@ export default function Onboarding({ onCreateTrip, onJoinTrip, onBack }) {
             <Button type="submit">{creating ? 'Start trip' : 'Ask to join'}</Button>
           </form>
         </Card>
+        <Button secondary onClick={() => setCreating(!creating)}>{creating ? 'Join with a code instead' : 'Create a new trip instead'}</Button>
       </div>
     </div>
   );

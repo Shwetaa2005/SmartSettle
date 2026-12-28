@@ -19,5 +19,5 @@ export default function PendingMembers({ tripId, onReview }) {
   }, [tripId]);
 
   if (!count) return null;
-  return <Button className="fixed top-3 right-3 z-40 shadow-lg" onClick={onReview}>{count} waiting to join</Button>;
+  return <Button className="w-full" onClick={onReview}>{count} waiting to join</Button>;
 }

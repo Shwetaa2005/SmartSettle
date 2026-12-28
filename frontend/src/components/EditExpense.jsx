@@ -28,7 +28,7 @@ export default function EditExpense({ tripId, expense, participants, me }) {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className="text-xs font-bold text-indigo-600">Edit</button>
+      <button onClick={() => setOpen(true)} className="text-xs font-bold text-brand">Edit</button>
       {open && (
         <ExpenseModal expense={expense} participants={participants} currentUser={me}
           onClose={() => setOpen(false)} onSubmitExpense={save} />
