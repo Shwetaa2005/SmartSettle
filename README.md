@@ -16,11 +16,6 @@ SmartSettle lets a group log shared trip expenses, see who owes whom, and settle
 **Application Preview**
 
 <p align="center">
-  <img src="screenshots/Desktop-dashboard1.png" width="49%" alt="Desktop Dashboard"/>
-  <img src="screenshots/Desktop-dashboard2.png" width="49%" alt="Desktop Dashbaord"/>
-</p>
-
-<p align="center">
   <img src="screenshots/Mobile-dashboard.jpeg" width="30%" alt="Mobile Dashboard"/>
   <img src="screenshots/Mobile-expenses.jpeg" width="30%" alt="Mobile Expenses"/>
   <img src="screenshots/Mobile-balances.jpeg" width="30%" alt="Mobile Settlements"/>
