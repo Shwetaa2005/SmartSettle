@@ -12,8 +12,20 @@ SmartSettle lets a group log shared trip expenses, see who owes whom, and settle
 ![Socket.io](https://img.shields.io/badge/Socket.io-Realtime-010101?logo=socketdotio&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth-FFCA28?logo=firebase&logoColor=black)
 ![PWA](https://img.shields.io/badge/PWA-Installable-5A0FC8?logo=pwa&logoColor=white)
- 
----
+
+**Application Preview**
+
+<p align="center">
+  <img src="screenshots/Desktop-dashboard1.png" width="49%" alt="Desktop Dashboard"/>
+  <img src="screenshots/Desktop-dashboard2.png" width="49%" alt="Desktop Dashbaord"/>
+</p>
+
+<p align="center">
+  <img src="screenshots/Mobile-dashboard.jpeg" width="30%" alt="Mobile Dashboard"/>
+  <img src="screenshots/Mobile-expenses.jpeg" width="30%" alt="Mobile Expenses"/>
+  <img src="screenshots/Mobile-balances.jpeg" width="30%" alt="Mobile Settlements"/>
+</p>
+
  
 ## Features
  
