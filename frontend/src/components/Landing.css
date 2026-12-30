@@ -1,0 +1,18 @@
+@keyframes ss-show { 0%,23% { opacity: 1; transform: none } 26%,97% { opacity: 0; transform: translateX(24px) } 100% { opacity: 1; transform: none } }
+@keyframes ss-lit { 0%,23% { background: #DCE8DD } 26%,100% { background: #FFFFFF } }
+@keyframes ss-out { 0%,35% { opacity: 1 } 45%,92% { opacity: 0 } 100% { opacity: 1 } }
+@keyframes ss-in { 0%,38% { opacity: 0; transform: translateY(12px) } 50%,92% { opacity: 1; transform: none } 100% { opacity: 0 } }
+
+.ss-screen, .ss-after { opacity: 0 }
+.ss-screen:first-child { opacity: 1 }
+.ss-screen { animation: ss-show 12s infinite }
+.ss-step { animation: ss-lit 12s infinite }
+.ss-before { animation: ss-out 7s infinite }
+.ss-after { animation: ss-in 7s infinite }
+
+/* People who turn animations off see the finished result */
+@media (prefers-reduced-motion: reduce) {
+  .ss-screen, .ss-step, .ss-before, .ss-after { animation: none }
+  .ss-before { opacity: 0 }
+  .ss-after { opacity: 1 }
+}
